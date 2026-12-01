@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Fix It Up!</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Fix It Up!">
+<link rel="preload" href="assets/font/Kalam-Bold.ttf" as="font" type="font/ttf" crossorigin>
+<style>
+@font-face { font-family: "Lilita One"; src: url("assets/font/LilitaOne-Regular.ttf") format("truetype"); font-weight: 400; font-display: block; }   /* printed labels on the models */
+@font-face { font-family: "Edu AU VIC WA NT Hand"; src: url("assets/font/EduAUVICWANTHand-SemiBold.ttf") format("truetype"); font-weight: 600; font-display: block; }   /* the name written on the mat */
+@font-face { font-family: "Kalam"; src: url("assets/font/Kalam-Regular.ttf") format("truetype"); font-weight: 400; font-display: block; }
+@font-face { font-family: "Kalam"; src: url("assets/font/Kalam-Bold.ttf") format("truetype"); font-weight: 700; font-display: block; }
+/* Fix It Up! — the interface is a handful of paper notes taped to the workbench: cream paper with torn-ish
+   edges, a strip of masking tape, dark brown hand-drawn icons and a yellow marker stroke for emphasis. */
+:root {
+  --ink: #4a3324; --paper: #f7eedb; --paperDark: #eadcbc; --tape: rgba(226, 206, 156, .9); --marker: #f5c518; --tick: #3f9a45;
+  --sat: env(safe-area-inset-top, 0px); --sar: env(safe-area-inset-right, 0px); --sab: env(safe-area-inset-bottom, 0px); --sal: env(safe-area-inset-left, 0px);
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; touch-action: none; background: #7a4422; }
+body { font-family: "Kalam", "Bradley Hand", "Segoe Print", cursive; font-weight: 700; color: var(--ink); }
+#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#vignette { position: fixed; inset: 0; pointer-events: none; z-index: 1; background: radial-gradient(120% 95% at 50% 46%, rgba(0, 0, 0, 0) 58%, rgba(30, 14, 4, .34) 100%); }
+#safe { position: fixed; visibility: hidden; pointer-events: none; padding: var(--sat) var(--sar) var(--sab) var(--sal); }
+.hidden { display: none !important; }
+button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; touch-action: manipulation; }
+button:focus-visible { outline: 2px dashed var(--ink); outline-offset: 4px; }
+.layer { position: fixed; inset: 0; pointer-events: none; z-index: 2; }
+
+/* ---------- the paper note: a clipped cream sheet, a soft table shadow, a strip of tape ---------- */
+.note { position: relative; display: inline-grid; place-items: center; filter: drop-shadow(0 3px 2px rgba(50, 24, 6, .3)) drop-shadow(0 8px 10px rgba(50, 24, 6, .16)); }
+.note > .paper { position: absolute; inset: 0; background:
+    radial-gradient(120% 90% at 30% 20%, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0) 60%),
+    radial-gradient(80% 60% at 80% 90%, rgba(196, 160, 100, .16), rgba(196, 160, 100, 0) 70%),
+    var(--paper);
+  clip-path: polygon(1% 5%, 18% 1%, 41% 3%, 63% 0%, 84% 2%, 99% 0%, 100% 27%, 98% 55%, 100% 82%, 98% 99%, 77% 97%, 55% 100%, 33% 98%, 12% 100%, 0% 97%, 2% 70%, 0% 44%, 2% 21%); }
+.note > .paper.b { clip-path: polygon(0% 2%, 22% 0%, 47% 3%, 70% 1%, 100% 3%, 98% 30%, 100% 61%, 99% 100%, 74% 98%, 49% 100%, 26% 97%, 1% 99%, 2% 72%, 0% 40%); }
+.tape { position: absolute; z-index: 2; width: 34px; height: 13px; background: var(--tape); box-shadow: 0 1px 1px rgba(90, 60, 20, .12);
+  clip-path: polygon(0 0, 100% 0, 95% 20%, 100% 40%, 95% 60%, 100% 80%, 96% 100%, 0 100%, 5% 80%, 0 60%, 5% 40%, 0 20%);
+  background-image: linear-gradient(90deg, rgba(255, 255, 255, .25), rgba(255, 255, 255, 0) 40%, rgba(255, 255, 255, .18)); }
+.tape.tl { left: -12px; top: -4px; rotate: -38deg; }
+.tape.tr { right: -12px; top: -4px; rotate: 36deg; }
+.tape.t { left: calc(50% - 17px); top: -7px; rotate: -4deg; }
+.ink { stroke: var(--ink); fill: none; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+.fill { fill: var(--ink); stroke: none; }
+.mark { stroke: var(--marker); fill: none; stroke-linecap: round; stroke-linejoin: round; }
+
+/* small square note buttons */
+.nb { pointer-events: auto; width: 50px; height: 46px; transition: transform .14s cubic-bezier(.3, 1.6, .5, 1); }
+.nb svg { position: relative; width: 26px; height: 26px; }
+.nb:nth-of-type(odd) { rotate: 2deg; }
+.nb:nth-of-type(even) { rotate: -2.5deg; }
+.nb:active { transform: translateY(2px) scale(.93); }
+.nb:active > .paper { background-color: var(--paperDark); }
+.corner { position: absolute; top: calc(12px + var(--sat)); display: flex; gap: 12px; }
+.corner.l { left: calc(12px + var(--sal)); }
+.corner.r { right: calc(12px + var(--sar)); }
+
+/* the splash: the game's name exactly as it is printed on the cutting mat, on the mat's blue with its faint grid */
+#loading { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4vh;
+  background: linear-gradient(rgba(225,245,255,.07) 1px, transparent 1px) 0 0 / 46px 46px, linear-gradient(90deg, rgba(225,245,255,.07) 1px, transparent 1px) 0 0 / 46px 46px, #236a86; }
+#logo { width: min(64vw, 620px); aspect-ratio: 1600 / 520; opacity: 0; transition: opacity .35s; }
+#logo.on { opacity: 1; }
+@media (orientation: portrait) { #logo { width: min(90vw, 520px); } }
+#loading .spin { width: 26px; height: 26px; border-radius: 50%; border: 3px solid rgba(241,231,207,.22); border-top-color: #f1e7cf; animation: spin .9s linear infinite; }
+@keyframes spin { to { rotate: 360deg; } }
+
+/* ---------- contextual Refix: a note that appears over a repaired object when it is tapped ---------- */
+#refix { pointer-events: auto; position: absolute; left: 0; top: 0; translate: -50% -100%; rotate: -3deg; display: inline-flex; gap: 6px; padding: 6px 16px 8px 12px; font-size: 21px; line-height: 1; animation: noteIn .35s cubic-bezier(.2, 1.5, .4, 1); }
+#refix > span:not(.paper) { position: relative; display: inline-flex; align-items: center; gap: 6px; }
+#refix svg { width: 20px; height: 20px; }
+#refix:active { transform: translateY(2px) scale(.95); }
+@keyframes noteIn { from { transform: scale(.5) rotate(6deg); opacity: 0; } }
+
+/* ---------- Fixed! ---------- */
+#fixed { position: fixed; left: 50%; top: calc(16% + var(--sat)); z-index: 6; translate: -50% 0; pointer-events: none; }
+#fixed .note { padding: 10px 30px 18px 26px; rotate: -5deg; animation: noteIn .45s cubic-bezier(.2, 1.6, .4, 1); }
+#fixed b { position: relative; font-size: 46px; line-height: 1; }
+#fixed svg { position: absolute; left: 24px; bottom: 9px; width: 120px; height: 14px; }
+#fixed.out .note { transition: opacity .35s, transform .35s; opacity: 0; transform: translateY(-14px) rotate(-3deg); }
+
+/* ---------- hint hand ---------- */
+:root { --tutorial-hand-size: 52px; }
+#hand { position: fixed; left: 0; top: 0; width: var(--tutorial-hand-size); height: var(--tutorial-hand-size); margin: -6px 0 0 -18px; opacity: 0; pointer-events: none; z-index: 25; filter: drop-shadow(0 6px 10px rgba(20, 10, 4, .4)); }
+#hand svg { position: relative; width: 100%; height: 100%; fill: #fff; stroke: #3a2a20; stroke-width: 2.4; stroke-linejoin: round; }
+
+/* ---------- the next recommended repair: a few yellow marker strokes at its corner, gently pulsing ---------- */
+#accent { position: absolute; left: 0; top: 0; width: 38px; height: 38px; pointer-events: none; }
+#accent svg { width: 100%; height: 100%; overflow: visible; animation: accent 1.7s ease-in-out infinite; transform-origin: 0 100%; }
+@keyframes accent { 0%, 100% { opacity: .7; transform: scale(.9); } 50% { opacity: 1; transform: scale(1.06); } }
+
+/* ---------- settings: a taped sheet with hand-drawn tick boxes ---------- */
+#settings { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; background: rgba(40, 20, 8, .32); pointer-events: auto; }
+#settings .sheet { width: min(280px, 84vw); padding: 22px 26px 24px; rotate: -1.5deg; display: flex; flex-direction: column; align-items: stretch; gap: 10px; animation: noteIn .35s cubic-bezier(.2, 1.5, .4, 1); }
+#settings .sheet > *:not(.paper):not(.tape) { position: relative; }
+#settings h2 { margin: 0 0 4px; font-size: 32px; line-height: 1; text-align: center; }
+#settings h2 svg { position: absolute; left: 50%; bottom: -8px; translate: -50% 0; width: 110px; height: 12px; }
+.row { display: flex; align-items: center; gap: 14px; padding: 6px 4px; font-size: 24px; text-align: left; }
+.row svg { width: 30px; height: 30px; flex: none; }
+.row[aria-checked="false"] span { opacity: .55; text-decoration: line-through 2px; }
+.row:active svg { transform: scale(.9); }
+#setDone { pointer-events: auto; align-self: center; margin-top: 8px; padding: 6px 26px 10px; font-size: 24px; line-height: 1; rotate: 2deg; }
+#setDone > span:not(.paper) { position: relative; }
+#setDone:active { transform: translateY(2px) scale(.95); }
+</style>
+</head>
+<body class="booting" data-mode="boot">
+<canvas id="c"></canvas>
+<div id="vignette"></div>
+<div id="safe"></div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path class="fill" fill-rule="evenodd" d="M18.8 11.0 L21.4 11.1 L21.5 12.9 L18.8 13.0 L18.5 13.9 L17.6 16.1 L19.6 18.2 L18.2 19.5 L16.3 17.7 L15.3 18.0 L13.0 18.9 L12.9 21.4 L11.1 21.4 L11.0 18.7 L10.1 18.6 L7.7 17.8 L5.8 19.5 L4.5 18.2 L6.3 16.3 L6.0 15.3 L5.2 13.0 L2.4 12.9 L2.3 11.1 L4.9 10.9 L5.1 10.0 L6.5 8.0 L4.6 5.9 L5.8 4.5 L7.8 6.4 L8.7 6.0 L11.0 5.1 L11.1 2.6 L12.9 2.2 L13.1 4.9 L14.0 5.3 L16.1 6.5 L18.2 4.4 L19.4 5.9 L17.8 7.7 L18.3 8.6Z M15.0 12.0 L14.7 13.3 L13.9 14.4 L12.7 14.9 L11.4 14.8 L10.2 14.3 L9.2 13.4 L9.2 12.0 L9.5 10.8 L10.1 9.6 L11.4 9.2 L12.7 9.1 L13.9 9.7 L14.6 10.7Z"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path class="ink" d="M3.4 11.6 L12.1 4.1 L20.7 11.3"/><path class="ink" d="M6 9.9 L6.2 19.7 L10.1 19.5 L10.2 14.6 L13.9 14.7 L13.8 19.6 L18 19.4 L18.1 9.8"/></symbol>
+    <symbol id="i-refix" viewBox="0 0 24 24"><path class="ink" d="M19 9.4 Q16.6 4.2 11.4 4.6 Q4.6 5.3 4.5 12.2 Q4.8 19.2 11.9 19.5 Q17.4 19.3 19.4 14.3"/><path class="ink" d="M19.8 4.2 L19.3 9.7 L13.9 9.3"/></symbol>
+    <symbol id="i-box" viewBox="0 0 30 30"><path class="ink" d="M4.6 5.4 Q14 4.2 24.8 5 Q25.6 15 24.9 25.2 Q15 26 5.2 25.4 Q4.2 15.2 4.6 5.4Z"/><path class="tick" d="M7.4 15.6 L12.6 21.2 L27.4 3.8" fill="none" stroke="#3f9a45" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-under" viewBox="0 0 120 12" preserveAspectRatio="none"><path class="mark" stroke-width="5" d="M3 8.2 C 30 4.6, 70 7.4, 117 4"/></symbol>
+  </defs>
+</svg>
+<style>/* states reach into the <use> copies through inherited custom properties */ .tick { opacity: var(--tick, 1); transition: opacity .12s; } .row[aria-checked="false"] { --tick: 0; }</style>
+
+<div id="loading"><canvas id="logo" width="1600" height="520" role="img" aria-label="Fix It Up!"></canvas><i class="spin"></i></div>
+<script type="module">
+  // paint the splash's logo as soon as the handwriting font is in, long before the workshop is ready
+  import { paintLogo } from './src/logo.js';
+  const c = document.getElementById('logo');
+  document.fonts.load('700 250px Kalam').catch(() => {}).then(() => { paintLogo(c.getContext('2d'), c.width, c.height); c.classList.add('on'); });
+</script>
+
+<div id="home" class="layer hidden">
+  <div class="corner r">
+    <button class="note nb" id="hSet" aria-label="Settings"><span class="paper b"></span><i class="tape t"></i><svg><use href="#i-gear"/></svg></button>
+  </div>
+  <div id="accent" class="hidden" aria-hidden="true"><svg viewBox="0 0 38 38"><path class="mark" stroke-width="4.5" d="M7 22 L10 7"/><path class="mark" stroke-width="4.5" d="M14 27 L27 15"/><path class="mark" stroke-width="4.5" d="M18 34 L33 32"/></svg></div>
+  <button id="refix" class="note hidden"><span class="paper"></span><i class="tape tr"></i><span><svg><use href="#i-refix"/></svg>Refix</span></button>
+</div>
+
+<div id="hud" class="layer hidden">
+  <div class="corner r"><button class="note nb" id="bHome" aria-label="Home"><span class="paper b"></span><i class="tape t"></i><svg><use href="#i-home"/></svg></button></div>
+</div>
+
+<div id="fixed" class="hidden" aria-live="polite"><div class="note"><span class="paper"></span><i class="tape t"></i><b>Fixed!</b><svg><use href="#i-under"/></svg></div></div>
+
+<div id="hand" class="hidden" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M19 27V10.5a3 3 0 0 1 6 0V24l1-.4V19a3 3 0 0 1 6 0v5l.8-.2A3 3 0 0 1 36 26.6v6.9C36 39.4 31.6 44 25.6 44h-1.8c-3.3 0-6.3-1.7-8-4.5l-5.2-8.4a2.8 2.8 0 0 1 4.5-3.3z"/></svg></div>
+
+<div id="settings" class="hidden">
+  <div class="note sheet"><span class="paper b"></span><i class="tape tl"></i><i class="tape tr"></i>
+    <h2>Settings<svg><use href="#i-under"/></svg></h2>
+    <button class="row" id="sMusic" role="switch" aria-checked="true"><svg><use href="#i-box"/></svg><span>Music</span></button>
+    <button class="row" id="sSfx" role="switch" aria-checked="true"><svg><use href="#i-box"/></svg><span>Sounds</span></button>
+    <button class="note" id="setDone"><span class="paper"></span><span>Done</span></button>
+  </div>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

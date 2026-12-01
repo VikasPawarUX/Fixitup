@@ -1,0 +1,337 @@
+// Level 10 — upright arcade cabinet. Its joystick and buttons are gone and its screen is cracked. Open the control
+// panel, fit the joystick and the two buttons one at a time and close it. Turn the cabinet round, take the back
+// off, unplug the screen and lift it out, fit the new screen, plug it in, plug the power lead in and put the back
+// on. Turn it to face you and switch it on: a little pixel game boots, and the joystick and button play it.
+import { THREE } from '../kit.js';
+import { V, ease } from '../engine.js';
+import { sfx } from '../sfx.js';
+import { decalMesh, decalTexture } from '../materials.js';
+import { Q, L, FONT, tray, loosen, hop } from './parts.js';
+
+const C = { body: 0x2f4f9a, side: 0x27427f, trim: 0xf2b636, dark: 0x1c1f26, panel: 0x23262e };
+// the side silhouette as (z, y), front at +z
+const SIDE = [[-0.45, 0], [0.45, 0], [0.45, 0.82], [0.68, 0.84], [0.68, 0.97], [0.32, 1.0], [0.22, 1.62], [0.44, 1.68], [0.44, 1.92], [-0.45, 1.92]];
+const TILT = -0.16;                                   // the screen leans back
+const BEZEL = V(0, 1.31, 0.27);
+const N = V(0, 0, 1).applyEuler(new THREE.Euler(TILT, 0, 0));
+const DISP = BEZEL.clone().addScaledVector(N, -0.025);
+const SCREEN = { w: 0.64, h: 0.48 };
+const HINGE = V(0, 0.95, 0.3);
+const MOUNT_Y = 0.85;
+const JOY = V(-0.24, MOUNT_Y, 0.47), BTN_A = V(0.12, MOUNT_Y, 0.5), BTN_B = V(0.3, MOUNT_Y, 0.45);
+const SOCK_V = DISP.clone().add(V(0.2, -0.1, -0.34).applyEuler(new THREE.Euler(TILT, 0, 0)));
+const SOCK_P = V(0.22, 0.17, -0.345);
+const WIRE_V = V(-0.25, 0.42, -0.3), WIRE_P = V(0.34, 0.06, -0.41);
+const BACK = V(0, 0.97, -0.47);
+const LID_OPEN = -1.75;
+const QV = Q(TILT - L, 0, 0), QP = Q(-L, 0, 0);
+
+// ---------- the pixel game on the screen ----------
+const SW = 128, SH = 96;
+const CADET = ['...XX...', '..XXXX..', '.XXXXXX.', 'XX.XX.XX', 'XXXXXXXX', '.XXXXXX.', '..X..X..', '.XX..XX.'];
+const STAR = ['...X...', '..XXX..', 'XXXXXXX', '.XXXXX.', '..XXX..', '.XX.XX.', '.X...X.'];
+function sprite(x, rows, px, py, s, col) { x.fillStyle = col; rows.forEach((r, j) => [...r].forEach((ch, i) => { if (ch === 'X') x.fillRect(Math.round(px + i * s), Math.round(py + j * s), s, s); })); }
+function drawGame(x, g) {
+  x.imageSmoothingEnabled = false;
+  if (!g.on) { x.fillStyle = '#0b0f14'; x.fillRect(0, 0, SW, SH); x.fillStyle = 'rgba(255,255,255,0.05)'; x.fillRect(10, 8, 40, 3); return; }
+  x.fillStyle = '#0d1440'; x.fillRect(0, 0, SW, SH);
+  for (let i = 0; i < 26; i++) { const sx = (i * 47) % SW, sy = (i * 29) % 70; if ((Math.floor(g.t * 3) + i) % 4) { x.fillStyle = i % 3 ? '#6a7ad8' : '#ffffff'; x.fillRect(sx, sy, 1, 1); } }
+  x.font = 'bold 10px monospace'; x.textAlign = 'center'; x.textBaseline = 'top';
+  if (g.t < 1.6) {
+    x.fillStyle = '#ffd23a'; x.fillText('COMET', SW / 2, 26); x.fillStyle = '#5ee0ff'; x.fillText('CADET', SW / 2, 40);
+    if (Math.floor(g.t * 4) % 2) { x.fillStyle = '#ffffff'; x.font = '8px monospace'; x.fillText('READY!', SW / 2, 62); }
+    return;
+  }
+  // ground tiles
+  for (let i = 0; i < SW; i += 8) { x.fillStyle = (i / 8) % 2 ? '#2a9a6a' : '#33b37a'; x.fillRect(i, 80, 8, 4); x.fillStyle = '#6a4a2a'; x.fillRect(i, 84, 8, 12); }
+  // the star to catch (it bobs) and the cadet
+  if (!g.caught) sprite(x, STAR, g.sx - 7, 34 + Math.sin(g.t * 4) * 2, 2, '#ffd23a');
+  const walking = Math.abs(g.tx - g.x) > 1 && g.y >= 0;
+  const rows = walking && Math.floor(g.t * 10) % 2 ? [...CADET.slice(0, 6), '.X....X.', 'XX....XX'] : CADET;
+  sprite(x, rows, g.x - 8, 64 + g.y, 2, '#ffd23a');
+  x.fillStyle = '#1a1a2a'; if (g.y < -2) { x.fillRect(g.x - 4, 70 + g.y, 2, 2); x.fillRect(g.x + 2, 70 + g.y, 2, 2); }
+  x.fillStyle = '#ff6a5a'; x.fillRect(g.x - 1, 60 + g.y, 2, 4);   // antenna
+  // score and the cheer
+  x.font = '8px monospace'; x.textAlign = 'left'; x.fillStyle = '#ffffff'; x.fillText('SCORE ' + String(g.score).padStart(4, '0'), 4, 3);
+  if (g.caught && Math.floor(g.t * 5) % 2) { x.textAlign = 'center'; x.font = 'bold 12px monospace'; x.fillStyle = '#ff6ad5'; x.fillText('NICE!', SW / 2, 30); }
+  for (const p of g.fx) { x.fillStyle = p.c; x.fillRect(Math.round(p.x), Math.round(p.y), 2, 2); }
+}
+function stepGame(g, dt) {
+  g.t += dt;
+  g.x += Math.sign(g.tx - g.x) * Math.min(Math.abs(g.tx - g.x), dt * 60);
+  if (g.y < 0 || g.vy < 0) { g.vy += 420 * dt; g.y = Math.min(0, g.y + g.vy * dt); if (g.y === 0) g.vy = 0; }
+  if (!g.caught && Math.abs(g.x - g.sx) < 12 && 64 + g.y < 48) {
+    g.caught = true; g.score += 100;
+    for (let i = 0; i < 18; i++) g.fx.push({ x: g.sx, y: 40, vx: (Math.random() - 0.5) * 90, vy: -Math.random() * 80, c: ['#ffd23a', '#ff6ad5', '#5ee0ff'][i % 3], life: 1 });
+    g.onCatch?.();
+  }
+  for (const p of g.fx) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 120 * dt; p.life -= dt; }
+  g.fx = g.fx.filter(p => p.life > 0);
+}
+
+// ---------- parts ----------
+function joystick(E) {
+  const j = E.mesh(g => {
+    g.rbox(0.14, 0.02, 0.14, 0, 0, 0, 0x3a3e46, { r: 0.008 });
+    g.cyl(0.03, 0.04, 0.04, 0, 0.02, 0, 0x111111, { seg: 16 });
+    g.cyl(0.014, 0.014, 0.24, 0, 0.04, 0, 0xc9ced6, { seg: 10 });
+    g.sph(0.05, 0, 0.29, 0, 0xe8433a);
+  }, 0x3a0a0a, true, 'gloss');
+  j.userData.kind = 'joystick';
+  return j;
+}
+function button(E, col, kind) {
+  const b = E.mesh(g => {
+    g.cyl(0.032, 0.032, 0.11, 0, 0, 0, 0x2a2c31, { seg: 16 });
+    g.rcyl(0.045, 0.04, 0, 0.11, 0, col, { b: 0.012, seg: 24 });
+  }, 0x111111, true, 'gloss');
+  b.userData.kind = kind;
+  return b;
+}
+function plug(E, kind, col) {
+  const p = E.mesh(g => {
+    g.rbox(0.09, 0.03, 0.05, 0, -0.03, 0, 0xc9ced6, { r: 0.006 });
+    g.rbox(0.11, 0.09, 0.07, 0, 0, 0, col, { r: 0.02 });
+  }, 0x111111, true, 'rubber');
+  p.userData.kind = kind;
+  p.userData.tail = V(0, 0.09, 0);
+  return p;
+}
+// the display: a deep box with its screen face at the origin, facing +z
+function display(E, old = false) {
+  const d = new THREE.Group();
+  d.add(E.mesh(g => {
+    g.rbox(0.7, 0.54, 0.3, 0, -0.27, -0.32, old ? 0x4a4440 : 0x3a3e46, { r: 0.03 });
+    g.rbox(0.36, 0.3, 0.06, 0, -0.15, -0.36, 0x2a2c31, { r: 0.02 });
+    g.rbox(0.68, 0.52, 0.02, 0, -0.26, -0.02, 0x15171c, { r: 0.01 });
+    g.rbox(0.06, 0.04, 0.04, 0.2, -0.12, -0.36, 0x111111, { r: 0.006 });     // its video socket
+  }, 0x111111, true, 'rubber'));
+  const tex = old ? decalTexture(256, 192, (x, w, h) => {
+    x.fillStyle = '#14181e'; x.fillRect(0, 0, w, h);
+    x.strokeStyle = 'rgba(220,230,240,0.55)'; x.lineWidth = 2; x.beginPath();
+    for (const [a, b] of [[[150, 70], [40, 20]], [[150, 70], [230, 10]], [[150, 70], [200, 180]], [[150, 70], [60, 160]], [[150, 70], [20, 100]], [[95, 45], [110, 5]]]) { x.moveTo(...a); x.lineTo(...b); }
+    x.stroke();
+  }) : new THREE.CanvasTexture(Object.assign(document.createElement('canvas'), { width: SW, height: SH }));
+  if (!old) { tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter; tex.colorSpace = THREE.SRGBColorSpace; }
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(SCREEN.w, SCREEN.h), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
+  screen.position.z = 0.004; screen.userData.fx = true; screen.raycast = () => {};
+  d.add(screen);
+  d.userData = { kind: old ? 'oldDisplay' : 'display', screen, tex };
+  return d;
+}
+function rearPanel(E) {
+  const r = E.mesh(g => {
+    g.rbox(0.92, 1.8, 0.04, 0, -0.9, 0, C.side, { r: 0.015 });
+    for (let i = 0; i < 6; i++) g.rbox(0.4, 0.025, 0.01, 0, 0.45 - i * 0.06, -0.022, 0x1a2a50, { r: 0.006 });   // vents
+    g.rbox(0.12, 0.05, 0.02, 0, -0.75, -0.025, 0x1a2a50, { r: 0.01 });                                         // a finger pull
+  }, 0x0a1430, true, 'gloss');
+  r.userData.kind = 'rear';
+  return r;
+}
+
+function cabinet(E, fixed) {
+  const grp = new THREE.Group();
+  // the sides, the body panels and the trim
+  grp.add(E.mesh(g => {
+    for (const s of [-1, 1]) g.prism(SIDE.map(([z, y]) => [-z, y]), 0.05, s * 0.5, 0, 0, C.side, { bevel: 0.012, ry: L });
+    g.rbox(0.95, 0.06, 0.9, 0, 0, 0, C.dark, { r: 0.02 });
+    g.rbox(0.95, 0.82, 0.04, 0, 0, 0.43, C.body, { r: 0.012 });
+    g.rbox(0.95, 0.04, 0.89, 0, 1.88, 0, C.body, { r: 0.012 });
+    g.rbox(0.95, 0.24, 0.06, 0, 1.68, 0.39, C.dark, { r: 0.012 });
+    g.rbox(0.95, 0.04, 0.3, 0, 0.94, 0.15, C.dark, { r: 0.01 });        // the shelf behind the panel
+    // the control panel's tray (open on top until the lid closes)
+    g.rbox(0.94, 0.02, 0.36, 0, 0.83, 0.48, C.panel, { r: 0.006 });
+    g.rbox(0.94, 0.12, 0.03, 0, 0.83, 0.665, C.body, { r: 0.01 });
+    // the screen bezel: a frame round the screen opening
+    const fr = (w, h, x, yb) => g.rbox(w, h, 0.03, x, BEZEL.y + yb, BEZEL.z + yb * Math.tan(TILT), C.dark, { r: 0.008, rx: TILT });
+    fr(0.95, 0.09, 0, 0.24); fr(0.95, 0.09, 0, -0.33); fr(0.16, 0.5, -0.4, -0.25); fr(0.16, 0.5, 0.4, -0.25);
+    // the works inside: a board, the power supply with its socket
+    g.rbox(0.36, 0.26, 0.02, -0.22, 0.3, -0.33, 0x2f7a4a, { r: 0.008 });
+    g.rbox(0.3, 0.2, 0.18, 0.22, 0.06, -0.25, 0x6a7078, { r: 0.02 });
+    g.rbox(0.07, 0.05, 0.02, SOCK_P.x, SOCK_P.y - 0.025, -0.34, 0x111111, { r: 0.006 });
+  }, 0x0a1430, true, 'gloss'));
+  grp.add(E.mesh(g => {
+    for (const s of [-1, 1]) g.beam([s * 0.53, 0.04, 0.45], [s * 0.53, 0.82, 0.45], 0.02, C.trim);     // trim on the front edges
+    g.rbox(0.18, 0.26, 0.01, -0.22, 0.24, 0.452, 0x3a3e46, { r: 0.01 });                               // coin door
+    for (const dx of [-0.04, 0.04]) g.rbox(0.025, 0.06, 0.01, -0.22 + dx, 0.4, 0.458, 0xe8433a, { r: 0.006 });
+  }, 0x222222, false, 'metal'));
+  // the marquee (it lights up when the cabinet is on)
+  const marqueeMat = new THREE.MeshStandardMaterial({ map: decalTexture(512, 120, (x, w, h) => {
+    const gr = x.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#1a1f6a'); gr.addColorStop(1, '#3a1a6a'); x.fillStyle = gr; x.fillRect(0, 0, w, h);
+    x.font = FONT(74); x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#ffd23a'; x.fillText('COMET CADET', w / 2, h / 2 + 4);
+    x.fillStyle = '#5ee0ff'; for (let i = 0; i < 12; i++) x.fillRect(20 + i * 42, 10, 6, 6);
+  }), emissive: 0xffffff, emissiveIntensity: 0.05, roughness: 0.4 });
+  marqueeMat.emissiveMap = marqueeMat.map;
+  const marquee = new THREE.Mesh(new THREE.PlaneGeometry(0.88, 0.2), marqueeMat);
+  marquee.position.set(0, 1.8, 0.422); marquee.userData.fx = true; marquee.raycast = () => {};
+  grp.add(marquee);
+  // the control panel's hinged lid, with holes for the joystick and buttons
+  const shape = new THREE.Shape([V(-0.47, 0), V(0.47, 0), V(0.47, -0.37), V(-0.47, -0.37)].map(v => new THREE.Vector2(v.x, v.y)));
+  for (const [p, r] of [[JOY, 0.035], [BTN_A, 0.05], [BTN_B, 0.05]]) { const h = new THREE.Path(); h.absarc(p.x, -(p.z - HINGE.z), r, 0, Math.PI * 2, true); shape.holes.push(h); }
+  const lid = new THREE.Group();
+  const lidMesh = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.03, bevelEnabled: false, curveSegments: 20 }).rotateX(-L), new THREE.MeshStandardMaterial({ color: 0x3a3e46, roughness: 0.5, metalness: 0.2 }));
+  lidMesh.userData.solid = true; lidMesh.castShadow = true;
+  lid.add(lidMesh);
+  const art = decalMesh(0.9, 0.34, 300, (x, w, h) => {
+    x.fillStyle = '#ffd23a'; x.font = FONT(30); x.textAlign = 'center'; x.fillText('1P', w * 0.22, h * 0.9);
+    x.fillStyle = '#e8433a'; x.fillText('A', w * 0.63, h * 0.92); x.fillStyle = '#4a8af0'; x.fillText('B', w * 0.82, h * 0.82);
+    x.strokeStyle = 'rgba(255,210,58,0.5)'; x.lineWidth = 4; x.strokeRect(6, 6, w - 12, h - 12);
+  }, 0.032);
+  art.position.z = 0.18;
+  lid.add(art);
+  lid.position.copy(HINGE); lid.name = 'lid';
+  grp.add(lid);
+  // the power switch on the front
+  const power = E.mesh(g => { g.rbox(0.09, 0.05, 0.03, 0, -0.025, 0, 0x111111, { r: 0.008 }); g.rbox(0.05, 0.035, 0.03, 0, -0.018, 0.02, 0xe8433a, { r: 0.008 }); }, 0x111111, true, 'gloss');
+  power.position.set(0.3, 0.62, 0.45); power.name = 'power';
+  grp.add(power);
+  // the screen, the controls and the leads
+  const disp = display(E, !fixed); disp.position.copy(DISP); disp.rotation.x = TILT; disp.name = fixed ? 'display' : 'oldDisplay';
+  grp.add(disp);
+  const vplug = plug(E, 'vplug', 0x3a3e46); vplug.position.copy(SOCK_V); vplug.quaternion.copy(QV); vplug.name = 'vplug';
+  grp.add(vplug);
+  const pplug = plug(E, 'pplug', 0x1a1a1a); pplug.name = 'pplug';
+  if (fixed) { pplug.position.copy(SOCK_P); pplug.quaternion.copy(QP); }
+  else { pplug.position.set(0.05, 0.1, -0.3); pplug.rotation.set(0, 0.4, L); }
+  grp.add(pplug);
+  if (fixed) {
+    const j = joystick(E); j.position.copy(JOY); j.name = 'joystick'; grp.add(j);
+    const a = button(E, 0xe8433a, 'btnA'); a.position.copy(BTN_A); a.name = 'btnA'; grp.add(a);
+    const b = button(E, 0x4a8af0, 'btnB'); b.position.copy(BTN_B); b.name = 'btnB'; grp.add(b);
+  }
+  const rear = rearPanel(E); rear.position.copy(BACK); rear.name = 'rear';
+  grp.add(rear);
+  grp.userData = { lid, marqueeMat, power };
+  return grp;
+}
+
+export default {
+  id: 'arcade',
+  name: 'Arcade Cabinet',
+  memory: { name: 'Arcade Machine', note: 'One more coin. One more chance to beat the high score.' },   // the workshop journal's page for it
+  view: { az: 0, pol: 0.95, polPortrait: 0.86 },
+  benchScale: 1.3,
+  benchDz: 1.2,          // a tall cabinet: it stands a little forward of the back row so its top stays in view
+
+  build(E, fixed) {
+    const root = new THREE.Group(), obj = new THREE.Group();
+    root.add(obj);
+    const cab = cabinet(E, fixed);
+    cab.name = 'cab';
+    obj.add(cab);
+    const nodes = { main: obj, cab };
+    cab.traverse(o => { if (o.name && !nodes[o.name]) nodes[o.name] = o; });
+    const slots = {
+      joySlot: { parent: cab, pos: JOY, quat: Q(), kind: 'joystick' },
+      btnASlot: { parent: cab, pos: BTN_A, quat: Q(), kind: 'btnA' },
+      btnBSlot: { parent: cab, pos: BTN_B, quat: Q(), kind: 'btnB' },
+      dispSlot: { parent: cab, pos: DISP, quat: Q(TILT, 0, 0), kind: 'display' },
+      sockV: { parent: cab, pos: SOCK_V, quat: QV, kind: 'vplug' },
+      sockP: { parent: cab, pos: SOCK_P, quat: QP, kind: 'pplug' },
+      backSlot: { parent: cab, pos: BACK, quat: Q(), kind: 'rear' },
+    };
+    const end = (k, at) => () => (at ? cab.localToWorld(at.clone()) : ctx.nodes[k].localToWorld(ctx.nodes[k].userData.tail.clone()));
+    const game = { on: false, live: false, t: 0, x: 24, tx: 24, y: 0, vy: 0, sx: 92, caught: false, score: 0, fx: [] };
+    const draw = () => { const d = ctx.nodes.display; if (!d) return; const t = d.userData.tex; drawGame(t.image.getContext('2d'), game); t.needsUpdate = true; };
+    const ctx = {
+      root, nodes, loose: new Set(), home: {}, slots, game,
+      focus: ['main'],
+      shadows: ['cab'],
+      update(dt) { if (game.live) { stepGame(game, dt); draw(); } },
+      power(on) { game.on = on; cab.userData.marqueeMat.emissiveIntensity = on ? 0.9 : 0.05; draw(); },
+      draw,
+      dispose() { for (const w of wires) w.remove(); for (const k of ['display', 'oldDisplay']) ctx.nodes[k]?.userData.tex?.dispose(); },
+    };
+    const wires = [E.wire(0x3a3e46, end(null, WIRE_V), end('vplug'), { r: 0.014, lift: 0.08 }), E.wire(0x1a1a1a, end(null, WIRE_P), end('pplug'), { r: 0.016, lift: 0.06 })];
+    if (fixed) { game.t = 3; game.x = 50; ctx.power(true); }
+    return ctx;
+  },
+
+  tools(E, ctx) {
+    const parts = { joystick: joystick(E), btnA: button(E, 0xe8433a, 'btnA'), btnB: button(E, 0x4a8af0, 'btnB'), display: display(E), tray: tray(E, 0.95, 0.75) };
+    for (const [k, o] of Object.entries(parts)) { o.name = k; ctx.nodes[k] = o; ctx.root.add(o); }
+    for (const k of ['joystick', 'btnA', 'btnB', 'display']) ctx.loose.add(k);
+    ctx.draw();
+    return Object.keys(parts);
+  },
+
+  layout(portrait) {
+    return portrait ? {
+      joystick: [-0.95, 0, 2.6], btnA: [-0.5, 0, 2.65], btnB: [-0.2, 0, 2.5], display: [0.55, 0.36, 2.65, 0, -L],
+      tray: [0.0, 0, 3.5],
+    } : {
+      joystick: [2.15, 0, -0.95], btnA: [2.05, 0, -0.25], btnB: [2.45, 0, -0.3], display: [2.35, 0.36, 0.65, 0, -L],
+      tray: [-2.35, 0, 1.25],
+    };
+  },
+
+  steps: [
+    {
+      t: 'tap', item: 'lid', press: false, focus: ['cab'],
+      async run(ctx, E) { sfx.open(); await E.tween(0.5, t => { ctx.nodes.lid.rotation.x = LID_OPEN * t; }, ease.out); },
+    },
+    { t: 'place', items: ['joystick'], slots: ['joySlot'], focus: ['lid', 'joystick'], zoom: { margin: 1.4 }, onSnap: () => sfx.click() },
+    { t: 'place', items: ['btnA'], slots: ['btnASlot'], focus: ['lid', 'btnA'], zoom: { margin: 1.4 }, onSnap: () => sfx.click() },
+    { t: 'place', items: ['btnB'], slots: ['btnBSlot'], focus: ['lid', 'btnB'], zoom: { margin: 1.4 }, onSnap: () => sfx.click() },
+    {
+      t: 'tap', item: 'lid', press: false, focus: ['cab'],
+      async run(ctx, E) { await E.tween(0.4, t => { ctx.nodes.lid.rotation.x = LID_OPEN * (1 - t); }, ease.in); sfx.close(); },
+    },
+    { t: 'flip', item: 'cab', axis: 'y', angle: Math.PI, lift: 0.3, focus: ['cab'] },
+    {
+      // the back lifts off and lies on the mat (the cabinet is turned round, so its own -z faces you)
+      t: 'pull', item: 'rear', dir: [0, 0, -1], dist: 0.35, sound: 'open', focus: ['cab'],
+      before: (ctx, E, r) => { r.step.rest = E.portrait ? [0, 0.02, -1.65] : [2.2, 0.02, 0.15]; r.step.restRot = E.portrait ? [L, 0, L] : [L, 0, 0]; },
+      after: (ctx) => { loosen(ctx, 'rear'); loosen(ctx, 'pplug'); },
+    },
+    {
+      t: 'pull', item: 'vplug', dir: [0, -0.16, -1], dist: 0.2, focus: ['cab'], zoom: { margin: 1.3 },
+      rest: [-0.12, 0.1, -0.3], restRot: [0, -0.3, L],
+      after: (ctx) => loosen(ctx, 'vplug'),
+    },
+    { t: 'remove', item: 'oldDisplay', to: 'tray', at: [0, 0.36, 0], atRot: [-L, 0, 0.2], focus: ['cab', 'tray'] },
+    { t: 'place', items: ['display'], slots: ['dispSlot'], focus: ['cab', 'display'], onSnap: () => sfx.drop() },
+    { t: 'place', items: ['vplug'], slots: ['sockV'], focus: ['cab'], zoom: { margin: 1.3 }, onSnap: () => sfx.plug() },
+    { t: 'place', items: ['pplug'], slots: ['sockP'], focus: ['cab'], zoom: { margin: 1.3 }, onSnap: () => sfx.plug() },
+    { t: 'place', items: ['rear'], slots: ['backSlot'], focus: ['cab', 'rear'], onSnap: () => sfx.close() },
+    { t: 'flip', item: 'cab', axis: 'y', angle: Math.PI, lift: 0.3, focus: ['cab'] },
+    {
+      // switch on: the marquee lights and the game boots
+      t: 'tap', item: 'power', press: false, focus: ['cab'],
+      async run(ctx, E) {
+        const p = ctx.nodes.power;
+        await E.tween(0.12, t => { p.rotation.x = -0.4 * t; });
+        sfx.boot();
+        ctx.power(true); ctx.game.live = true; ctx.game.t = 0;
+        await E.wait(1.8);
+      },
+    },
+    {
+      // push the stick right: the cadet runs under the star
+      t: 'pull', item: 'joystick', dir: [1, 0, 0], dist: 0.08, sound: 'click', focus: ['cab'],
+      before: (ctx, E, r) => { r.step.rest = JOY.toArray(); },
+      after: async (ctx, E) => { ctx.game.tx = ctx.game.sx; for (let i = 0; i < 6; i++) { sfx.tick(i % 2); await E.wait(0.18); } },
+    },
+    {
+      // press A: the cadet jumps and catches the star
+      t: 'tap', item: 'btnA', depth: 0.025, focus: ['cab'],
+      async run(ctx, E) {
+        const g = ctx.game;
+        sfx.blip();
+        g.onCatch = () => { sfx.coin(); E.sparks(ctx.nodes.display.localToWorld(V(0, 0, 0.05)), 0.4, 6); };
+        g.vy = -170; g.y = -0.01;
+        await E.wait(2.2);
+        sfx.win?.();
+      },
+    },
+  ],
+
+  tapHome(ctx, E, fixed) {
+    const g = ctx.game;
+    return hop(ctx, E, fixed, () => {
+      sfx.blip();
+      Object.assign(g, { live: true, caught: false, x: g.sx, tx: g.sx, vy: -170, y: -0.01 });
+      E.wait(1.6).then(() => { g.live = false; });
+    });
+  },
+};
