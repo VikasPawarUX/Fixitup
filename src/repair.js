@@ -43,11 +43,13 @@ export class Repair {
     this._clearGuides();
     this.E.handler = null; this.E.frozen = false;
     this.E.unglowAll(); this.E.setDim(false);
+    this.E.outline.assistOn = false;
     this.hooks.hint?.(null);
   }
 
   async run() {
     this.hooks.progress?.(0, this.total);
+    this.E.outline.assistOn = true;                  // the view may turn a little to show a hidden part
     // let the tools finish sliding onto the mat before the first one lights up
     while ([...this.ctx.loose].some(k => this.n(k)?.userData.busy)) { await this.E.wait(0.05); if (this.dead) return; }
     for (const s of this.level.steps) {
@@ -64,6 +66,7 @@ export class Repair {
     }
     if (this.dead) return;
     this.E.updaters.delete(this._idle);
+    this.E.outline.assistOn = false;
     this.hooks.done?.();
   }
 

@@ -4,6 +4,7 @@
 // silhouettes, snap ripples and wires. Geometry comes from the Build It Up! kit.
 import { THREE, G, softDot } from './kit.js';
 import { makeMaterials } from './materials.js';
+import { Outline } from './outline.js';
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 export const ease = {
@@ -16,38 +17,6 @@ export const ease = {
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const UP = V(0, 1, 0);
 
-// --- shells: a mesh pushed out along smoothed normals. Width is set in screen pixels every frame. ---
-const SMOOTH = new WeakMap();
-function smoothGeo(geo) {
-  let g = SMOOTH.get(geo);
-  if (g) return g;
-  g = new THREE.BufferGeometry();
-  const p = geo.attributes.position, n = geo.attributes.normal;
-  g.setAttribute('position', p);
-  const acc = new Map(), key = i => `${Math.round(p.getX(i) * 2000)},${Math.round(p.getY(i) * 2000)},${Math.round(p.getZ(i) * 2000)}`;
-  for (let i = 0; i < p.count; i++) {
-    const k = key(i); let a = acc.get(k);
-    if (!a) acc.set(k, a = [0, 0, 0]);
-    if (n) { a[0] += n.getX(i); a[1] += n.getY(i); a[2] += n.getZ(i); }
-  }
-  const out = new Float32Array(p.count * 3), v = V();
-  for (let i = 0; i < p.count; i++) { const a = acc.get(key(i)); v.set(a[0], a[1], a[2]).normalize(); out[i * 3] = v.x; out[i * 3 + 1] = v.y; out[i * 3 + 2] = v.z; }
-  g.setAttribute('normal', new THREE.BufferAttribute(out, 3));
-  if (geo.index) g.setIndex(geo.index);
-  SMOOTH.set(geo, g);
-  return g;
-}
-function shellMaterial({ px, alpha, depthTest = true, stencil = false, color = 0xffffff }) {
-  const m = new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: new THREE.Color(color) }, uAlpha: { value: alpha }, uWidth: { value: 0.01 } },
-    vertexShader: `uniform float uWidth; void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position + normal * uWidth, 1.0); }`,
-    fragmentShader: `uniform vec3 uColor; uniform float uAlpha; void main() { gl_FragColor = vec4(uColor, uAlpha); }`,
-    side: THREE.BackSide, transparent: true, depthWrite: false, depthTest,
-  });
-  m.userData.px = px;
-  if (stencil) Object.assign(m, { stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilFail: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp, stencilZPass: THREE.KeepStencilOp });
-  return m;
-}
 // Build It Up!'s placeholder: a faint fill that brightens toward the silhouette, like frosted glass
 function ghostMaterial(color, base, rim) {
   return new THREE.ShaderMaterial({
@@ -92,12 +61,6 @@ export class Engine {
     this.M = makeMaterials();
     this.mat = this.M.plastic;
     this._litMats = new Map();             // highlighted parts keep full brightness while the rest dims
-    this.shellMats = new Set();
-    // the part to use next: one crisp bright white outline, its own colours untouched
-    this.hiOutline = this._shell({ px: 3.4, alpha: 1 });
-    // the outline follows the object's silhouette only: a highlighted object stamps the stencil, and its shells
-    // draw only outside that stamp (so buttons, doors and seams on top of it never get rings of their own)
-    Object.assign(this.hiOutline, { stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilWriteMask: 0, stencilFail: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp, stencilZPass: THREE.KeepStencilOp });
     // placement silhouettes: clean translucent white, brighter and swelling once the part will snap
     this.ghostMatch = ghostMaterial(0xffffff, 0.2, 0.55);
     this.ghostReady = ghostMaterial(0xffffff, 0.46, 0.5);
@@ -105,6 +68,7 @@ export class Engine {
     this.lineDim = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false });
     this.lineReady = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1, depthWrite: false, depthTest: false });
     this.highlights = new Set();
+    this.outline = new Outline(this);      // the screen-space outline around highlighted parts
     this.updaters = new Set();
     this.tweens = [];
     this.time = 0;
@@ -154,7 +118,6 @@ export class Engine {
     pm.dispose();
   }
 
-  _shell(o) { const m = shellMaterial(o); this.shellMats.add(m); return m; }
 
   // a soft round contact shadow under an object (a child of it, resting on the surface)
   contactShadow(o, w, d, opacity = 0.42) {
@@ -235,7 +198,7 @@ export class Engine {
     const o = this.focusOpts;
     if (o.minSize) { const s = box.getSize(V()); box.expandByVector(V(Math.max(0, o.minSize - s.x) / 2, 0, Math.max(0, o.minSize - s.z) / 2)); }
     let i = 0; for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) this._pts[i++].set(x, y, z);
-    const { r, u } = this._axes(this.goal.az, this.goal.pol);
+    const as = this.outline.assist, { r, u } = this._axes(this.goal.az + as.az, Math.max(0.05, this.goal.pol + as.pol));
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     for (const p of this._pts) { const x = p.dot(r), y = p.dot(u); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
     // keep a point (the object) at the horizontal centre of the screen
@@ -271,8 +234,8 @@ export class Engine {
   }
 
   _placeCam() {
-    const { aim, ppu, az, pol } = this.view;
-    const { back } = this._axes(az, pol);
+    const { aim, ppu, az, pol } = this.view, as = this.outline?.assist ?? { az: 0, pol: 0 };
+    const { back } = this._axes(az + as.az, Math.max(0.05, pol + as.pol));
     const hw = this.w / 2 / ppu, hh = this.h / 2 / ppu;
     // distance at which the 24° lens shows `hh` above and below the aim point
     const D = hh / Math.tan(THREE.MathUtils.degToRad(this.cam.fov / 2));
@@ -334,6 +297,7 @@ export class Engine {
     cv.addEventListener('pointerdown', e => {
       if (this.pointerId !== null) return;
       this.pointerId = e.pointerId;
+      this.outline.poke();
       try { cv.setPointerCapture(e.pointerId); } catch (_) {}
       this.handler?.down?.(pos(e));
     });
@@ -398,15 +362,10 @@ export class Engine {
       for (const s of shells) s.parent?.remove(s);
       return;
     }
-    const shells = [], mats = [];
+    const shells = [], mats = [];       // shells: each solid mesh's white twin on the outline's mask layer
     o.traverse(c => {
       if (!c.isMesh || c.userData.fx || c.userData.noGlow || !c.userData.solid) return;
-      const g = smoothGeo(c.geometry);
-      for (const mat of [this.hiOutline]) {
-        const s = new THREE.Mesh(g, mat);
-        s.userData.fx = true; s.raycast = () => {}; s.renderOrder = 3;
-        c.add(s); shells.push(s);
-      }
+      shells.push(this.outline.add(c));
       mats.push([c, c.material]); c.material = this._lit(c.material);
     });
     o.userData.hi = { shells, mats, born: this.time };
@@ -414,7 +373,7 @@ export class Engine {
   }
   _lit(m) {
     let l = this._litMats.get(m);
-    if (!l) { l = m.clone(); l.onBeforeCompile = m.onBeforeCompile; l.customProgramCacheKey = m.customProgramCacheKey; if (this.M.solid.has(m)) l.color.setRGB(1, 1, 1); Object.assign(l, { stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp }); this._litMats.set(m, l); }
+    if (!l) { l = m.clone(); l.onBeforeCompile = m.onBeforeCompile; l.customProgramCacheKey = m.customProgramCacheKey; if (this.M.solid.has(m)) l.color.setRGB(1, 1, 1); this._litMats.set(m, l); }
     return l;
   }
   unglowAll() { for (const o of [...this.highlights]) this.glow(o, false); }
@@ -536,6 +495,7 @@ export class Engine {
       if (t >= 1) { this.tweens.splice(i--, 1); tw.res(); }
     }
     for (const u of this.updaters) u(dt);
+    this.outline.update(dt);
     if (!this.frozen) {
       this._goalFromFocus();
       const k = 1 - Math.exp(-dt * (this.focusOpts.speed ?? 4));
@@ -545,9 +505,8 @@ export class Engine {
     this._placeCam();
     this.afterCamera?.();
     // the outline keeps a constant on-screen width and breathes very slightly
-    for (const m of this.shellMats) m.uniforms.uWidth.value = m.userData.px / this.view.ppu;
-    this.hiOutline.uniforms.uAlpha.value = 0.88 + 0.12 * (0.5 + 0.5 * Math.sin(this.time * 4));
     this.r.render(this.scene, this.cam);
+    this.outline.render();
   }
 }
 
