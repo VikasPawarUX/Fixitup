@@ -73,8 +73,9 @@ function belt(E) {
 // a stylus cartridge (worn: dull grey with a bent needle)
 function stylus(E, worn) {
   const g = E.mesh(k => {
-    k.rbox(0.11, 0.06, 0.17, 0, 0, 0, worn ? 0x5a5e66 : 0xd8352a, { r: 0.012 });
-    k.cyl(0.007, 0.007, 0.05, 0, -0.04, 0.07, worn ? 0x8a8276 : 0xe9edf2, { rx: worn ? 0.7 : 0, seg: 6 });
+    // a touch wider and longer than the headshell it hangs under, so it still shows from above
+    k.rbox(0.16, 0.06, 0.21, 0, 0, 0.04, worn ? 0x4a4e56 : 0xd8352a, { r: 0.012 });
+    k.cyl(0.007, 0.007, 0.05, 0, -0.04, 0.12, worn ? 0x8a8276 : 0xe9edf2, { rx: worn ? 0.7 : 0, seg: 6 });
   }, 0x222222, true, 'gloss');
   g.userData.kind = worn ? 'oldStylus' : 'stylus';
   g.userData.liftExtra = -0.2;

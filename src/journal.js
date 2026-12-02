@@ -195,8 +195,8 @@ function page(lines, memory, form) {
     if (lines) sketch(x, lines, 40, 30, 720, H - 100, rnd);
     words(x, memory, 800, 175, W - 830, 'left', 52, rnd);
   } else {
-    if (lines) sketch(x, lines, 30, 60, 500, H - 140, rnd);
-    words(x, memory, 560, 190, W - 590, 'left', 66, rnd);
+    if (lines) sketch(x, lines, 0, 40, 400, H - 200, rnd);         // a smaller sketch tucked to the left
+    words(x, memory, 430, 150, W - 450, 'left', 60, rnd);           // so the note runs wider, in fewer lines
   }
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;

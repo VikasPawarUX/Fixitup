@@ -129,6 +129,8 @@ export class Outline {
       if ((cur.az || cur.pol) && tryAt(0, 0).ok) this.assistGoal = { az: 0, pol: 0 };
       return;
     }
+    // enough of it shows to see and grab (a thin part, a little sunk or crossed): hold still rather than hunt
+    if (now.seen >= Math.min(200, now.all * 0.2)) return;
     // try a few gentle turns and tilts; take the smallest that shows the part, else the one that shows most
     let best = { ...cur, r: now };
     for (const [az, pol] of [[0, -0.22], [0.35, 0], [-0.35, 0], [0.3, -0.2], [-0.3, -0.2], [0, -0.4], [0.6, -0.1], [-0.6, -0.1], [0, 0.18]]) {

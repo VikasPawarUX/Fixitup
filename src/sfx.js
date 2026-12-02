@@ -63,6 +63,82 @@ export const sfx = {
   close() { if (!ok()) return; const t = now(); sweep(520, 300, t, 0.18, 0.1, 'triangle'); this.click(t + 0.2, 0.45); },
   slide() { if (!ok()) return; noise(now(), 0.32, 0.08, 900, 0.7, 'lowpass', 400); },
   scrub() { if (!ok()) return; noise(now(), 0.09, 0.08, 3000 + Math.random() * 1500, 1.5); },
+  // a cloth wiping dust off: one held sound that follows the hand. `set(v)` with the rub speed (0..1) swells it
+  // and brightens it a little; it settles to silence by itself a moment after the hand stops, so each stroke
+  // reads as a soft "shff" and a change of direction as a dip. `stop()` fades it out.
+  wipe() {
+    if (!ok()) return null;
+    const c = audio.ctx, t0 = now();
+    const src = c.createBufferSource(); src.buffer = noiseBuf(); src.loop = true;
+    // the cloth: broad, soft noise in the low mids
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 280;
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 0.6;
+    const body = c.createGain(); body.gain.value = 0.0001;
+    // the dust: a faint fine grain on top
+    const gp = c.createBiquadFilter(); gp.type = 'bandpass'; gp.frequency.value = 4200; gp.Q.value = 2.2;
+    const grit = c.createGain(); grit.gain.value = 0.0001;
+    src.connect(hp); hp.connect(bp); bp.connect(body); body.connect(audio.sfx);
+    src.connect(gp); gp.connect(grit); grit.connect(audio.sfx);
+    src.start(t0, Math.random() * 0.5);
+    let dead = false;
+    return {
+      set(v) {
+        if (dead || !ok()) return;
+        const t = now(); v = Math.max(0, Math.min(1, v));
+        for (const p of [body.gain, grit.gain, bp.frequency]) p.cancelScheduledValues(t);
+        body.gain.setTargetAtTime(0.2 * Math.pow(v, 0.8), t, 0.03);
+        grit.gain.setTargetAtTime(0.035 * v * (0.6 + Math.random() * 0.8), t, 0.02);
+        bp.frequency.setTargetAtTime(700 + 1300 * v, t, 0.05);
+        // nothing new for a moment: the stroke ends
+        body.gain.setTargetAtTime(0.0001, t + 0.08, 0.06);
+        grit.gain.setTargetAtTime(0.0001, t + 0.06, 0.04);
+      },
+      stop() {
+        if (dead) return; dead = true;
+        const t = now();
+        body.gain.cancelScheduledValues(t); grit.gain.cancelScheduledValues(t);
+        body.gain.setTargetAtTime(0.0001, t, 0.05); grit.gain.setTargetAtTime(0.0001, t, 0.03);
+        src.stop(t + 0.4);
+      },
+    };
+  },
+  // a letter opener slitting a paper edge: a crisp, dry hiss that follows the blade (`set(v)` with its speed, 0..1),
+  // with a few tiny fibre ticks as it goes; `stop()` lets it fall silent
+  slit() {
+    if (!ok()) return null;
+    const c = audio.ctx, t0 = now();
+    const src = c.createBufferSource(); src.buffer = noiseBuf(); src.loop = true;
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1600;
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 3400; bp.Q.value = 1.1;
+    const g = c.createGain(); g.gain.value = 0.0001;
+    src.connect(hp); hp.connect(bp); bp.connect(g); g.connect(audio.sfx);
+    src.start(t0, Math.random() * 0.5);
+    let dead = false, lastTick = 0;
+    return {
+      set(v) {
+        if (dead || !ok()) return;
+        const t = now(); v = Math.max(0, Math.min(1, v));
+        g.gain.cancelScheduledValues(t); bp.frequency.cancelScheduledValues(t);
+        g.gain.setTargetAtTime(0.03 + 0.16 * Math.pow(v, 0.7), t, 0.02);
+        bp.frequency.setTargetAtTime(2800 + 1800 * v, t, 0.04);
+        g.gain.setTargetAtTime(0.0001, t + 0.07, 0.05);
+        if (t - lastTick > 0.05 + Math.random() * 0.06) { lastTick = t; noise(t, 0.012, 0.05 + 0.07 * v, 5200 + Math.random() * 1800, 3); }
+      },
+      stop() {
+        if (dead) return; dead = true;
+        const t = now(); g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0.0001, t, 0.04); src.stop(t + 0.3);
+      },
+    };
+  },
+  // the blade runs out of the end of the cut: a short bright zip and a soft paper flap
+  slitDone() { if (!ok()) return; const t = now(); noise(t, 0.14, 0.2, 4200, 1.2, 'bandpass', 2200); noise(t + 0.1, 0.12, 0.08, 900, 0.8); },
+  // paper being handled or unfolded: a soft, low crinkle in two or three little rustles
+  rustle() {
+    if (!ok()) return;
+    const t = now();
+    for (let i = 0; i < 3; i++) noise(t + i * 0.07 + Math.random() * 0.03, 0.12 + Math.random() * 0.06, 0.05 + Math.random() * 0.03, 1300 + Math.random() * 900, 0.9);
+    noise(t, 0.3, 0.035, 600, 0.7, 'lowpass', 300);
+  },
   sparkle() { if (!ok()) return; const t = now(); [1568, 2093, 2637].forEach((f, i) => audio.note(f, t + i * 0.05, 0.05, 0.3)); },
   // 8-bit start-up chime
   boot() {

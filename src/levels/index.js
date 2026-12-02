@@ -9,5 +9,7 @@ import clockLevel from './clock.js';
 import musicboxLevel from './musicbox.js';
 import phoneLevel from './phone.js';
 import arcadeLevel from './arcade.js';
+import letterLevel from './letter.js';
 
-export const LEVELS = [consoleLevel, cassetteLevel, rcLevel, cameraLevel, recordLevel, radioLevel, clockLevel, musicboxLevel, phoneLevel, arcadeLevel];
+export const LEVELS = [consoleLevel, cassetteLevel, rcLevel, cameraLevel, recordLevel, radioLevel, clockLevel, musicboxLevel, phoneLevel, arcadeLevel, letterLevel];
+// the ending: an envelope that comes to the bench once every object above is repaired (see main.js)

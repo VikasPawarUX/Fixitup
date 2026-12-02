@@ -19,6 +19,7 @@ const CRADLE = V(0, 0.92, -0.04);
 const SOCK_H = V(-0.58, -0.075, 0), SOCK_B = V(-0.72, 0.14, 0.3);
 const BELL = V(-0.25, SHELL_Y, -0.02);
 
+const MAT_TOP = 0.0185 + 0.011 + 0.002;   // the mat's surface, plus the cord's own thickness
 // a coiled cord between two moving points: a helix wound round a gently sagging curve
 function coil(E, getA, getB) {
   const mat = new THREE.MeshStandardMaterial({ color: C.cord, roughness: 0.5 });
@@ -42,7 +43,9 @@ function coil(E, getA, getB) {
       base.getTangent(t, tmp);
       n.crossVectors(tmp, Math.abs(tmp.y) > 0.9 ? V(1, 0, 0) : up).normalize(); bn.crossVectors(tmp, n);
       const a2 = t * Math.PI * 2 * 30;
-      return out.addScaledVector(n, Math.cos(a2) * 0.032).addScaledVector(bn, Math.sin(a2) * 0.032);
+      out.addScaledVector(n, Math.cos(a2) * 0.032).addScaledVector(bn, Math.sin(a2) * 0.032);
+      out.y = Math.max(out.y, MAT_TOP);                  // loops that reach the mat rest on it instead of sinking in
+      return out;
     };
     mesh.geometry.dispose();
     mesh.geometry = new THREE.TubeGeometry(curve, 420, 0.011, 5, false);
@@ -174,8 +177,8 @@ export default {
       casingSlot: { parent: p, pos: V(0, SHELL_Y, 0), quat: Q(), kind: 'casing' },
       bellSlot: { parent: p, pos: BELL, quat: Q(), kind: 'bell' },
       dialSlot: { parent: p, pos: DIAL.pos, quat: Q(DIAL.tilt, 0, 0), kind: 'dial' },
-      sockH: { parent: p.userData.handset, pos: SOCK_H, quat: Q(Math.PI, 0, 0), kind: 'plugH' },
-      sockB: { parent: p, pos: SOCK_B, quat: Q(0, 0, L), kind: 'plugB' },
+      sockH: { parent: p.userData.handset, pos: SOCK_H, quat: Q(Math.PI, 0, 0), kind: 'plugH', beacon: true },
+      sockB: { parent: p, pos: SOCK_B, quat: Q(0, 0, L), kind: 'plugB', beacon: true },
     };
     const ctx = {
       root, nodes, loose: new Set(), home: {}, slots,
@@ -218,7 +221,7 @@ export default {
   },
 
   steps: [
-    { t: 'move', item: 'handset', open: true, to: aside, focus: (ctx, E) => ['phone', aside(ctx, E).pos] },
+    { t: 'move', item: 'handset', open: true, to: aside, focus: (ctx, E) => ['phone', ctx.root.localToWorld(aside(ctx, E).pos.clone())] },
     {
       t: 'pull', item: 'casing', dir: [0, 1, 0], dist: 0.45, sound: 'open', focus: ['phone'],
       before: (ctx, E, r) => { r.step.rest = E.portrait ? [0.2, 0, 2.3] : [-2.2, 0, -0.5]; r.step.restRot = E.portrait ? [0, 0, 0] : [0, L, 0]; },

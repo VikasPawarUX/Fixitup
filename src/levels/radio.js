@@ -1,5 +1,5 @@
 // Level 6 — retro tabletop radio. Its tuning knob is missing and its speaker has gone. Fit the knob, turn the
-// radio round to its back, undo the two screws and lift the back off, unclip both speaker leads, lift the dead
+// radio round to its back, undo the four screws and lift the back off, unclip both speaker leads, lift the dead
 // speaker out and fit the new one, clip the leads back on one at a time, close it up and screw it down. Pull the
 // antenna up, turn the radio to face you, switch it on and tune: static gives way to music as the needle finds
 // the station.
@@ -127,7 +127,7 @@ function radio(E, fixed) {
   ant.add(E.mesh(g => { g.cyl(0.018, 0.018, 0.9, 0, -0.84, 0, 0xd5dae2, { seg: 10 }); g.cyl(0.012, 0.012, 0.5, 0, -0.44, 0, 0xe9edf2, { seg: 10 }); g.sph(0.03, 0, 0.06, 0, 0xe9edf2); }, 0x444444, false, 'metal'));
   ant.position.set(ANT.x, H + 0.02, ANT.z); ant.name = 'antenna';
   grp.add(ant);
-  // the back cover: hardboard with vent slots; its two screws stand on a mount that faces out of the back
+  // the back cover: hardboard with vent slots; its four corner screws stand on a mount that faces out of the back
   const cover = new THREE.Group();
   cover.add(E.mesh(g => {
     g.rbox(W - 0.24, H - 0.26, 0.03, 0, -(H - 0.26) / 2, -0.015, C.cover, { r: 0.015 });
@@ -136,7 +136,10 @@ function radio(E, fixed) {
   const mount = new THREE.Group(); mount.rotation.x = -L; mount.position.z = -0.03; cover.add(mount);
   cover.position.copy(COVER); cover.name = 'cover'; cover.userData.kind = 'cover';
   grp.add(cover);
-  const screws = { screwA: screw(E, mount, -0.85, 0, 0.45, { name: 'screwA' }), screwB: screw(E, mount, 0.85, 0, -0.45, { name: 'screwB' }) };
+  const screws = {                                      // one in each corner
+    screwA: screw(E, mount, -0.85, 0, 0.45, { name: 'screwA' }), screwB: screw(E, mount, 0.85, 0, 0.45, { name: 'screwB' }),
+    screwC: screw(E, mount, 0.85, 0, -0.45, { name: 'screwC' }), screwD: screw(E, mount, -0.85, 0, -0.45, { name: 'screwD' }),
+  };
   grp.userData = { valveMat, face, needle, vol, tune, ant, cover, wires, screws, clips, spk };
   return grp;
 }
@@ -195,16 +198,16 @@ export default {
   steps: [
     { t: 'place', items: ['tuneKnob'], slots: ['knobSlot'], focus: ['radio', 'tuneKnob'], onSnap: () => sfx.click() },
     { t: 'flip', item: 'radio', axis: 'y', angle: Math.PI, lift: 0.4, focus: ['radio'] },
-    { t: 'tool', tool: 'driver', at: ['screwA', 'screwB'], mode: 'out', dish: 'dish', along: true, focus: ['radio', 'driver', 'dish'] },
-    { t: 'move', item: 'cover', open: true, to: coverDown, focus: (ctx, E) => ['radio', coverDown(ctx, E).pos.clone().add(V(0, 0, 0.6))] },
+    { t: 'tool', tool: 'driver', at: ['screwA', 'screwB', 'screwC', 'screwD'], mode: 'out', dish: 'dish', along: true, focus: ['radio', 'driver', 'dish'] },
+    { t: 'move', item: 'cover', open: true, to: coverDown, focus: (ctx, E) => ['radio', ctx.root.localToWorld(coverDown(ctx, E).pos.clone().add(V(0, 0, 0.6)))] },
     { t: 'pull', item: 'clipR', dir: [0, 0, -1], dist: 0.22, rest: [-0.28, 0.16, -0.22], restRot: [0, 0, 0.4], focus: ['radio'], zoom: { margin: 1.35 }, after: (ctx) => loosen(ctx, 'clipR') },
     { t: 'pull', item: 'clipK', dir: [0, 0, -1], dist: 0.22, rest: [-0.12, 0.16, -0.26], restRot: [0, 0, -0.3], focus: ['radio'], zoom: { margin: 1.35 }, after: (ctx) => loosen(ctx, 'clipK') },
     { t: 'remove', item: 'oldSpeaker', to: 'tray', at: [0, 0.33, 0], atRot: [-L, 0, 0.3], focus: ['radio', 'tray'] },
     { t: 'place', items: ['newSpeaker'], slots: ['speakerSlot'], focus: ['radio', 'newSpeaker'] },
     { t: 'place', items: ['clipR'], slots: ['termR'], focus: ['radio'], zoom: { margin: 1.35 }, onSnap: () => sfx.plug() },
     { t: 'place', items: ['clipK'], slots: ['termK'], focus: ['radio'], zoom: { margin: 1.35 }, onSnap: () => sfx.plug() },
-    { t: 'move', item: 'cover', to: 'coverOn', focus: (ctx, E) => ['radio', coverDown(ctx, E).pos] },
-    { t: 'tool', tool: 'driver', at: ['screwA', 'screwB'], mode: 'in', along: true, focus: ['radio', 'driver'] },
+    { t: 'move', item: 'cover', to: 'coverOn', focus: (ctx, E) => ['radio', ctx.root.localToWorld(coverDown(ctx, E).pos.clone())] },
+    { t: 'tool', tool: 'driver', at: ['screwA', 'screwB', 'screwC', 'screwD'], mode: 'in', along: true, focus: ['radio', 'driver'] },
     { t: 'pull', item: 'antenna', dir: [0, 1, 0], dist: 0.45, sound: 'slide', rest: [ANT.x, H + 0.84, ANT.z], focus: (ctx) => ['radio', ctx.nodes.radio.localToWorld(V(ANT.x, H + 0.95, ANT.z))] },
     { t: 'flip', item: 'radio', axis: 'y', angle: Math.PI, lift: 0.4, focus: (ctx) => ['radio', ctx.nodes.radio.localToWorld(V(ANT.x, H + 0.95, ANT.z))] },
     {

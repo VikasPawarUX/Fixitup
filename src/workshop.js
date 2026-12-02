@@ -143,22 +143,69 @@ export function layoutDecor(root, portrait, span = { x0: 0, x1: 0 }) {
   const t = root.userData.title;
   if (t) {
     // one line on every screen, as wide as a phone's view of the mat allows
-    t.scale.setScalar(portrait ? 0.46 : 0.85);   // on a phone the name steps back to give the journal room
-    t.position.set(-0.05, 0.0195, portrait ? -2.62 : -2.5);
+    t.scale.setScalar(portrait ? 0.86 : 1);   // on a phone the card steps back to give the journal room
+    t.position.set(-0.05, 0.0195, portrait ? -2.98 : -2.5);   // on a phone it tucks up to the mat's top edge
   }
 }
 
-// ---------- the game's name, hand-written on the cutting mat ----------
-// In the same pale ink as the mat's ruler numbers, in the game's marker lettering (Kalam Bold), with a slightly worn
-// texture. It lies on the mat just below the number row, in the strip of mat that every home screen shows, and
-// stays clear of the repair area.
+// ---------- the game's name, printed on a visiting card lying on the mat ----------
+// The workshop's business card: cream board with rounded corners, the logo printed in the mat's blue ink with amber
+// accents, a ruled line and a small tagline. It lies just below the number row and stays clear of the repair area.
+export const CARD_W = 3.6;
+function paintCard(x, W, H) {
+  const m = 46, cw = W - m * 2, ch = H - m * 2, r = 34;
+  // soft contact shadow under the card
+  x.save(); x.shadowColor = 'rgba(8,24,34,.55)'; x.shadowBlur = 34; x.shadowOffsetY = 12; x.shadowOffsetX = 6;
+  x.fillStyle = '#efe3c6'; x.beginPath(); x.roundRect(m, m, cw, ch, r); x.fill(); x.restore();
+  // the board: warm cream, a touch lighter in the middle, with paper grain
+  x.save(); x.beginPath(); x.roundRect(m, m, cw, ch, r); x.clip();
+  const g = x.createRadialGradient(W * 0.45, H * 0.4, 40, W / 2, H / 2, W * 0.62);
+  g.addColorStop(0, '#fbf3e0'); g.addColorStop(1, '#ecdfbf'); x.fillStyle = g; x.fillRect(m, m, cw, ch);
+  let k = 7; const rnd = () => ((k = (k * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 5200; i++) { x.fillStyle = rnd() < 0.5 ? 'rgba(120,90,50,.07)' : 'rgba(255,255,255,.12)'; const s = 1 + rnd() * 2.2; x.fillRect(m + rnd() * cw, m + rnd() * ch, s, s); }
+  // a thin printed border inset from the edge
+  x.strokeStyle = 'rgba(31,86,112,.55)'; x.lineWidth = 4; x.beginPath(); x.roundRect(m + 26, m + 26, cw - 52, ch - 52, r - 14); x.stroke();
+  // the logo across the top, centred on the card
+  const LW = 1600, LH = 520, lw = cw - 200, lh = lw * LH / LW;
+  const logo = document.createElement('canvas'); logo.width = LW; logo.height = LH;
+  paintLogo(logo.getContext('2d'), LW, LH, { ink: '#1f5670', accent: '#e0a12a', wear: 0.25 });
+  x.drawImage(logo, (W - lw) / 2 + 20, m + 6, lw, lh);
+  // the tagline straight under the logo
+  const ly = m + lh - 6;
+  x.fillStyle = '#1f5670'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.font = '700 76px Kalam, "Bradley Hand", cursive';
+  x.fillText('Repairing things. Restoring memories.', W / 2, ly + 40);
+  // a well-handled card: a coffee ring in one corner, a couple of oil smudges and a faint thumbprint
+  x.save(); x.globalCompositeOperation = 'multiply';
+  const ring = (cx, cy, r, a) => {
+    for (let i = 0; i < 3; i++) {
+      x.strokeStyle = `rgba(150,96,40,${a * (i ? 0.45 : 1)})`; x.lineWidth = i ? 5 : 10;
+      x.beginPath(); x.ellipse(cx + i * 4, cy - i * 3, r - i * 7, (r - i * 7) * 0.94, 0.3, 0.2 + i * 0.6, Math.PI * (1.75 + i * 0.1)); x.stroke();
+    }
+    const g = x.createRadialGradient(cx, cy, r * 0.2, cx, cy, r);
+    g.addColorStop(0, `rgba(170,120,60,${a * 0.08})`); g.addColorStop(1, `rgba(150,96,40,${a * 0.22})`);
+    x.fillStyle = g; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill();
+  };
+  ring(W - m - 40, H - m - 20, 140, 0.4);     // partly off the corner, clear of the words
+  const blot = (cx, cy, r, col) => {
+    x.fillStyle = col; x.beginPath();
+    for (let i = 0; i <= 18; i++) { const t = i / 18 * Math.PI * 2, rr = r * (0.75 + rnd() * 0.4); x[i ? 'lineTo' : 'moveTo'](cx + Math.cos(t) * rr, cy + Math.sin(t) * rr * 0.8); }
+    x.closePath(); x.fill();
+  };
+  blot(m + 120, H - m - 90, 46, 'rgba(70,55,40,.2)'); blot(m + 170, H - m - 60, 20, 'rgba(70,55,40,.17)');
+  blot(m + 90, m + 110, 26, 'rgba(120,80,40,.17)');
+  x.strokeStyle = 'rgba(80,60,45,.10)'; x.lineWidth = 4;                      // thumbprint whorl
+  for (let i = 1; i < 7; i++) { x.beginPath(); x.ellipse(W * 0.5 + 330, m + 70, i * 9, i * 12, 0.5, 0.3, Math.PI * 1.8); x.stroke(); }
+  x.restore();
+  x.restore();
+}
 export function writeTitle(E, root) {
   if (root.userData.title) return root.userData.title;
-  const W = 1600, H = 520, w = 5.6;
+  const W = 1600, H = 660, w = CARD_W;
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w * H / W).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({
-    map: decalTexture(W, H, c => paintLogo(c, W, H)), transparent: true, roughness: 0.85, metalness: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
+    map: decalTexture(W, H, paintCard), transparent: true, roughness: 0.9, metalness: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   }));
-  m.rotation.y = 0.04;    // printed slightly askew, like a stamp
+  m.rotation.y = 0.05;    // dropped slightly askew on the mat
   m.receiveShadow = true;
   m.userData.decor = true; m.userData.fx = true; m.userData.noBounds = true; m.raycast = () => {};
   root.userData.title = m;
