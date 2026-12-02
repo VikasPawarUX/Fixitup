@@ -6,6 +6,8 @@
 <title>Fix It Up!</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Fix It Up!">
+<link rel="icon" type="image/png" href="assets/icon-192.png">
+<link rel="apple-touch-icon" href="assets/icon-192.png">
 <link rel="preload" href="assets/font/Kalam-Bold.ttf" as="font" type="font/ttf" crossorigin>
 <style>
 @font-face { font-family: "Lilita One"; src: url("assets/font/LilitaOne-Regular.ttf") format("truetype"); font-weight: 400; font-display: block; }   /* printed labels on the models */
@@ -61,10 +63,10 @@ button:focus-visible { outline: 2px dashed var(--ink); outline-offset: 4px; }
 /* the splash: the game's name exactly as it is printed on the cutting mat, on the mat's blue with its faint grid */
 #loading { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4vh;
   background: linear-gradient(rgba(225,245,255,.07) 1px, transparent 1px) 0 0 / 46px 46px, linear-gradient(90deg, rgba(225,245,255,.07) 1px, transparent 1px) 0 0 / 46px 46px, #236a86; }
-#logo { width: min(64vw, 620px); aspect-ratio: 1600 / 520; opacity: 0; transition: opacity .35s; }
+#logo { width: min(44vw, 440px); aspect-ratio: 1600 / 520; opacity: 0; transition: opacity .35s; }
 #logo.on { opacity: 1; }
-@media (orientation: portrait) { #logo { width: min(90vw, 520px); } }
-#loading .spin { width: 26px; height: 26px; border-radius: 50%; border: 3px solid rgba(241,231,207,.22); border-top-color: #f1e7cf; animation: spin .9s linear infinite; }
+@media (orientation: portrait) { #logo { width: min(72vw, 380px); } }
+#loading .spin { width: 38px; height: 38px; color: #f1e7cf; animation: spin 1.6s linear infinite; }   /* a turning gear */
 @keyframes spin { to { rotate: 360deg; } }
 
 /* ---------- contextual Refix: a note that appears over a repaired object when it is tapped ---------- */
@@ -122,7 +124,7 @@ button:focus-visible { outline: 2px dashed var(--ink); outline-offset: 4px; }
 </svg>
 <style>/* states reach into the <use> copies through inherited custom properties */ .tick { opacity: var(--tick, 1); transition: opacity .12s; } .row[aria-checked="false"] { --tick: 0; }</style>
 
-<div id="loading"><canvas id="logo" width="1600" height="520" role="img" aria-label="Fix It Up!"></canvas><i class="spin"></i></div>
+<div id="loading"><canvas id="logo" width="1600" height="520" role="img" aria-label="Fix It Up!"></canvas><svg class="spin" viewBox="0 0 100 100" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M83.2,42.7 L93.7,44.5 L93.7,55.5 L83.2,57.3 L78.6,68.3 L84.8,77.0 L77.0,84.8 L68.3,78.6 L57.3,83.2 L55.5,93.7 L44.5,93.7 L42.7,83.2 L31.7,78.6 L23.0,84.8 L15.2,77.0 L21.4,68.3 L16.8,57.3 L6.3,55.5 L6.3,44.5 L16.8,42.7 L21.4,31.7 L15.2,23.0 L23.0,15.2 L31.7,21.4 L42.7,16.8 L44.5,6.3 L55.5,6.3 L57.3,16.8 L68.3,21.4 L77.0,15.2 L84.8,23.0 L78.6,31.7 Z M50,36 A14,14 0 1,0 50.01,36 Z"/></svg></div>
 <script type="module">
   // paint the splash's logo as soon as the handwriting font is in, long before the workshop is ready
   import { paintLogo } from './src/logo.js';

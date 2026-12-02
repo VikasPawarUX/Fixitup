@@ -236,7 +236,9 @@ E.updaters.add(dt => {
 });
 // the mat follows the view along the bench at home and sits back at the origin for a repair
 let matBlend = 1;
-E.afterCamera = () => { const m = workshop.userData.mat; if (m) { m.position.x = E.view.aim.x * matBlend; m.position.z = (benchOf().matZ ?? 0) * matBlend; } layoutJournal(); };
+// a repair happens on the mat straight in front of the object's spot on the bench (playX along the bench)
+let playX = 0;
+E.afterCamera = () => { const m = workshop.userData.mat; if (m) { m.position.x = playX + (E.view.aim.x - playX) * matBlend; m.position.z = (benchOf().matZ ?? 0) * matBlend; } layoutJournal(); };
 
 // ---------- the workshop journal on the mat ----------
 // Wide screens: the name of the game on the left of the mat, the journal page (a blueprint of the selected object,
@@ -250,6 +252,7 @@ function pick(st) {
   if (!st || st.locked) return;
   if (st.level.id !== save.sel) { save.sel = st.level.id; store(); }
   if (st.level.id !== selectedId) { selectedId = st.level.id; journal?.show(st); }
+  if (mode === 'home') highlightNext();
 }
 function layoutJournal() {
   const t = workshop.userData.title;
@@ -317,6 +320,7 @@ function showHome({ snap = false, guide = false } = {}) {
   // until the player has tapped something, the recommended next object is the selected one
   const n = nextUp(), ids = arrivedLevels();
   if (!selectedStation() || selectedStation().locked) selectedId = LEVELS[n ?? ids.at(-1) ?? 0]?.id ?? null;
+  if (guide && n != null && stations[n]) pick(stations[n]);     // after a repair the view glides on to the next one: it is the selected one now
   const sel = selectedStation();
   // opening the game the view starts at the selected object; after a repair it glides on to the next unfinished one
   const goal = snap ? (sel ? sel.group.position.x : 0) : n != null ? stationX(n) : sel?.group.position.x ?? 0;
@@ -429,8 +433,9 @@ function buildTrail() {
   });
 }
 function showTrail(on) { trail.group.visible = on; }
-// ---------- the next recommended repair: white outline, soft glow, gentle pulse, a few yellow marker strokes ----------
-// Only this one object is lit; every other broken object can still be tapped whenever the player likes.
+// ---------- the selected object: white outline, soft glow, gentle pulse, a few yellow marker strokes ----------
+// Only this one object is lit, repaired or not (the recommended next one until the player taps another); locked
+// objects can't be selected.
 let lit = null;
 const haloTex = decalTexture(128, 128, (x, w, h) => { const g = x.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); g.addColorStop(0, 'rgba(255,246,214,1)'); g.addColorStop(0.55, 'rgba(255,240,200,.45)'); g.addColorStop(1, 'rgba(255,236,190,0)'); x.fillStyle = g; x.fillRect(0, 0, w, h); });
 function unlight() {
@@ -442,7 +447,7 @@ function unlight() {
   $('accent').classList.add('hidden');
 }
 function highlightNext(force = false) {
-  const i = nextUp(), st = i != null ? stations[i] : null;
+  const i = nextUp(), sel = selectedStation(), st = sel && !sel.locked ? sel : i != null ? stations[i] : null;
   if (lit === st && !force) return;
   unlight();
   if (!st || mode !== 'home') return;
@@ -578,16 +583,17 @@ async function select(i) {
   nav.on = false; nav.v = 0; nav.target = null; nav.drag = false;
   blendMat(0, 0.75);
   const level = LEVELS[i];
+  playX = stations[i].group.position.x;      // it comes straight forward: no sideways trip along the bench
   const s = stations[i].fixed ? rebuild(i, false) : stations[i];
   active = i;
   const { ctx } = s;
   ctx.viewNow = viewFor(level.view);
   // glide to the middle of the mat while the camera comes down to the repair view
   E.setPad(playPad());
-  E.setFocus([V(-1.8, 0, -1.5), V(1.8, 0.4, 1.5)], { ...ctx.viewNow, margin: 1.15, speed: 2.4 });
+  E.setFocus([V(playX - 1.8, 0, -1.5), V(playX + 1.8, 0.4, 1.5)], { ...ctx.viewNow, margin: 1.15, speed: 2.4 });
   sfx.whoosh();
   if (s.tick) s.tick.visible = false;
-  await E.move(s.group, { pos: V(0, 0, 0), quat: new THREE.Quaternion(), scale: 1, dur: 0.75, arc: 0.6, ez: ease.inOut });
+  await E.move(s.group, { pos: V(playX, 0, 0), quat: new THREE.Quaternion(), scale: 1, dur: 0.75, arc: 0.6, ez: ease.inOut });
   sfx.drop(); E.squash(ctx.nodes.main, 0.05);
   startRepair();
 }
@@ -630,7 +636,7 @@ function startRepair() {
     o.userData.busy = true;
     E.wait(0.05 * i).then(() => E.move(o, { pos: to, dur: 0.5, ez: ease.out })).then(() => { o.userData.busy = false; });
   });
-  E.onResize = () => { if (mode === 'play') { layoutDecor(workshop, E.portrait); setView(); E.setPad(playPad()); place(false); runner?.refocus(); } };
+  E.onResize = () => { if (mode === 'play') { layoutDecor(workshop, E.portrait, { x0: playX, x1: playX }); setView(); E.setPad(playPad()); place(false); runner?.refocus(); } };
   E.setPad(playPad());
   runner?.stop();
   runner = new Repair(E, level, ctx, {

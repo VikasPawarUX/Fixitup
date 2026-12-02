@@ -139,11 +139,11 @@ function remote(E, fixed) {
     g.rbox(1.5, 0.11, 1.0, 0, 0, 0, C.remote, { r: 0.05 });
     g.rbox(1.5, 0.14, 0.5, 0, 0.1, -0.25, C.remote, { r: 0.05 });
     g.rbox(1.5, 0.14, 0.08, 0, 0.1, 0.46, C.remote, { r: 0.03 });
-    for (const s of [-1, 1]) g.rbox(0.2, 0.14, 0.44, s * 0.65, 0.1, 0.22, C.remote, { r: 0.03 });
+    for (const s of [-1, 1]) g.rbox(0.44, 0.14, 0.44, s * 0.53, 0.1, 0.22, C.remote, { r: 0.03 });   // the battery bay: exactly one AA long
     g.rbox(1.46, 0.012, 0.96, 0, 0.1, 0, C.remoteDark, { r: 0.04 });                       // seam
   }, 0x555b66, true, 'plastic'));
   grp.add(E.mesh(g => {
-    g.rbox(1.08, 0.01, 0.38, 0, 0.1, 0.22, 0x2a2c31, { r: 0.02 });                       // bay floor
+    g.rbox(0.66, 0.01, 0.38, 0, 0.1, 0.22, 0x2a2c31, { r: 0.02 });                       // bay floor
     for (const [x, z] of [[-0.42, -0.2], [0.42, -0.2]]) { g.cyl(0.17, 0.17, 0.03, x, 0.24, z, C.stick, { seg: 28 }); g.cyl(0.09, 0.11, 0.05, x, 0.26, z, 0x30333a, { seg: 20 }); }
     for (const [x, z] of [[-0.42, -0.2], [0.42, -0.2]]) g.sph(0.055, x + 0.02, 0.5, z - 0.03, C.stick);
   }, 0x111111, false, 'rubber'));
@@ -151,7 +151,7 @@ function remote(E, fixed) {
     for (const [x, z] of [[-0.42, -0.2], [0.42, -0.2]]) g.beam([x, 0.28, z], [x + 0.02, 0.48, z - 0.03], 0.035, 0xc9ced6, { caps: false });
     g.beam([0.6, 0.25, -0.46], [0.98, 0.3, -1.3], 0.03, 0xc9ced6);                        // antenna, folded back
     g.sph(0.035, 0.98, 0.3, -1.3, 0xc9ced6);
-    for (const s of [-1, 1]) for (let k = 0; k < 3; k++) g.ring(0.04, 0.008, s * 0.5, 0.17, 0.13 + k * 0.06, 0xc9ced6, { ry: L });   // contact springs
+    for (const s of [-1, 1]) for (let k = 0; k < 3; k++) g.ring(0.04, 0.008, s * 0.3, 0.17, 0.13 + k * 0.06, 0xc9ced6, { ry: L });   // contact springs, touching the batteries' ends
   }, 0x444444, false, 'metal'));
   grp.add(decalMesh(0.9, 0.12, 400, (x, w, h) => { x.fillStyle = '#4a4f58'; x.font = FONT(36); x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('RACE-LINK 27', w / 2, h / 2 + 2); }, 0.2415).translateZ(-0.43));
   // the power key and its LED
@@ -165,8 +165,8 @@ function remote(E, fixed) {
   grp.add(led);
   // the sliding battery cover over the bay
   const cover = E.mesh(g => {
-    g.rbox(1.12, 0.03, 0.42, 0, 0, 0, C.remoteDark, { r: 0.015 });
-    for (let i = 0; i < 4; i++) g.rbox(0.5, 0.01, 0.025, 0, 0.03, 0.1 + i * 0.04 - 0.06, 0x80878f, { r: 0.004 });
+    g.rbox(0.72, 0.03, 0.42, 0, 0, 0, C.remoteDark, { r: 0.015 });
+    for (let i = 0; i < 4; i++) g.rbox(0.36, 0.01, 0.025, 0, 0.03, 0.1 + i * 0.04 - 0.06, 0x80878f, { r: 0.004 });
   }, 0x333a44, true, 'plastic');
   cover.position.copy(COVER);
   cover.name = 'rcover';

@@ -1,7 +1,7 @@
 // Shared workshop parts for the repair levels: the same screwdriver, screws, parts bowl, parts bin, cloth and
 // batteries everywhere, so every object belongs to the same bench. Parts are built once and then cloned (the
 // clones share geometry and materials), which keeps memory and start-up cost flat as levels are added.
-import { THREE } from '../kit.js';
+import { THREE, G } from '../kit.js';
 import { V, ease } from '../engine.js';
 import { sfx } from '../sfx.js';
 
@@ -77,13 +77,29 @@ export function tray(E, w = 1.0, d = 0.8) {
   }, 0x6a2a08, false, 'plastic'));
 }
 
-// a folded microfibre cleaning cloth
+// a soft pad: a sphere pressed into a rounded square, flat on top with plump rounded edges; `wave(x, z)` lifts it
+function pillow(w, h, d, wave, wob = 0) {
+  const g = new THREE.SphereGeometry(1, 48, 18), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x), r = Math.hypot(x, z);
+    const f = (1 + wob * Math.sin(a * 2 + 0.8)) / Math.pow(Math.abs(Math.cos(a)) ** 6 + Math.abs(Math.sin(a)) ** 6, 1 / 6);   // a little uneven, like real fabric
+    const X = Math.cos(a) * r * f * w / 2, Z = Math.sin(a) * r * f * d / 2;
+    p.setXYZ(i, X, Math.max(0.002, Math.sign(y) * Math.abs(y) ** 0.4 * h / 2 + h / 2 + wave(X, Z)), Z);   // never dips through what it lies on
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+// a soft microfibre cleaning cloth, folded in half: plump rounded edges, a slightly uneven outline, gentle ripples,
+// a rolled fold at the back, one corner of the top half turned up and a sewn-in tag poking out from the hem
+const MAT_Y = 0.018;    // the cutting mat's surface: the cloth lies on it, not in it
 export function cloth(E, col = 0x4fb2e6) {
-  const c = once('cloth' + col, E, E => E.mesh(k => {
-    k.rbox(0.66, 0.035, 0.62, 0, 0, 0, col, { r: 0.015 });
-    k.rbox(0.66, 0.03, 0.3, 0, 0.035, -0.16, new THREE.Color(col).offsetHSL(0, 0, 0.06).getHex(), { r: 0.015 });
-    k.rbox(0.62, 0.012, 0.02, 0, 0.065, -0.01, new THREE.Color(col).offsetHSL(0, 0, -0.08).getHex(), { r: 0.006 });
-    k.box(0.18, 0.006, 0.06, 0.22, 0.035, 0.24, 0xffffff);
+  const shade = d => new THREE.Color(col).offsetHSL(0, 0, d).getHex();
+  const c = once('cloth' + col, E, E => E.mesh(g => {
+    g.add(pillow(0.66, 0.03, 0.62, (x, z) => 0.008 * Math.sin(x * 12 + z * 5) + 0.004 * Math.sin(z * 17 - x * 3), 0.015), col, G.mat(0, MAT_Y, 0));
+    g.add(pillow(0.64, 0.03, 0.38, (x, z) => 0.008 * Math.sin(x * 10 - 0.6) * (0.5 + z) + 0.004 * Math.sin(x * 23 + 1) + 0.05 * Math.max(0, (x - 0.12) / 0.2) ** 2 * Math.max(0, (z + 0.02) / 0.2) ** 2, 0.012), shade(0.06), G.mat(0, MAT_Y + 0.026, -0.11));
+    g.add(new THREE.CapsuleGeometry(0.03, 0.55, 6, 14).rotateZ(Math.PI / 2), shade(-0.03), G.mat(0, MAT_Y + 0.03, -0.285));   // the rolled fold
+    g.box(0.11, 0.005, 0.08, -0.2, MAT_Y + 0.012, 0.29, 0xffffff, { ry: -0.08 });             // sewn-in tag
   }, 0x1a5a80, true, 'rubber'));
   c.userData.liftExtra = -0.25;
   return c;
@@ -119,7 +135,7 @@ export function battery(E, old = false) {
       k.cyl(0.028, 0.028, 0.04, 0.24, 0.07, 0, old ? 0x9a9488 : 0xd7dce8, { rz: -L });
       k.cyl(0.05, 0.05, 0.01, -0.265, 0.07, 0, old ? 0x9a9488 : 0xc9ced6, { rz: -L });
     }, 0x333333, false, 'metal'));
-    if (old) g.add(E.mesh(k => { for (const [x, z, r] of [[-0.2, 0.05, 0.03], [0.0, -0.04, 0.03], [0.2, 0.03, 0.025]]) k.sph(r, x, 0.13, z, 0xd8e6b8); }, 0x5a6a40, false, 'rubber'));
+    if (old) g.add(E.mesh(k => { for (const [x, z, r] of [[-0.16, 0.04, 0.028], [0.0, -0.035, 0.027], [0.17, 0.03, 0.024]]) { const y = Math.sqrt(0.07 ** 2 - z * z); k.sph(r, x, 0.07 + y - r * 0.2, z, 0xd8e6b8, { s: [1, 0.45, 1], rx: Math.atan2(z, y) }); } }, 0x5a6a40, false, 'rubber'));   // dried leak, sitting on the barrel's curve
     return g;
   });
   b.userData.kind = old ? 'old' : 'battery';

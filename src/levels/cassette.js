@@ -5,6 +5,8 @@ import { THREE } from '../kit.js';
 import { V, ease } from '../engine.js';
 import { sfx } from '../sfx.js';
 import { decalMesh, dustTexture } from '../materials.js';
+import { cloth } from './parts.js';
+
 
 // an ivory mixtape with a hand-labelled sticker, and a tomato-red player with a brushed aluminium deck
 const C = {
@@ -96,7 +98,11 @@ function battery(E, old = false) {
     g.cyl(0.05, 0.05, 0.01, -0.005, 0, 0, old ? 0x9a9488 : 0xc9ced6, { rz: -L });
   }, 0x333333, false, 'metal')));
   if (old) b.add(shift(E.mesh(g => {
-    for (const [x, z, r] of [[0.05, 0.05, 0.035], [-0.15, -0.04, 0.03], [0.25, 0.03, 0.03], [0.48, 0.02, 0.03], [0.44, -0.03, 0.022]]) g.sph(r, x, 0.06, z, C.crust, { s: [1, 0.6, 1] });
+    // dried leak: flat crusty blobs sitting on the barrel's curve, gathered toward the + end where it seeped out
+    for (const [x, z, r] of [[0.1, 0.03, 0.03], [0.22, -0.035, 0.026], [0.31, 0.04, 0.027], [0.42, -0.015, 0.025], [0.47, 0.035, 0.02]]) {
+      const y = Math.sqrt(0.07 ** 2 - z * z);
+      g.sph(r, x, y - r * 0.2, z, C.crust, { s: [1, 0.45, 1], rx: Math.atan2(z, y) });
+    }
   }, 0x5a6a40, false, 'rubber')));
   b.userData.kind = old ? 'old' : 'battery';
   return b;
@@ -244,23 +250,16 @@ export default {
 
   tools(E, ctx) {
     const { nodes } = ctx;
-    // a folded microfibre cleaning cloth
-    nodes.cloth = E.mesh(g => {
-      g.rbox(0.66, 0.035, 0.62, 0, 0, 0, C.cloth, { r: 0.015 });
-      g.rbox(0.66, 0.03, 0.3, 0, 0.035, -0.16, 0x62c0ee, { r: 0.015 });                 // the folded-over half
-      g.rbox(0.62, 0.012, 0.02, 0, 0.065, -0.01, 0x3e9fd2, { r: 0.006 });                 // the soft fold edge
-      g.box(0.18, 0.006, 0.06, 0.22, 0.035, 0.24, 0xffffff);                             // sewn-in tag
-    }, 0x1a5a80, true, 'rubber');
-    nodes.cloth.userData.liftExtra = -0.25;
+    nodes.cloth = cloth(E, C.cloth);                       // the shared soft folded cleaning cloth
     // a hexagonal pencil: lacquered barrel, sharpened wood, aluminium ferrule, pink eraser (its tip is the origin)
     const pencil = nodes.pencil = new THREE.Group();
     pencil.add(E.mesh(g => {
-      g.cone(0.04, 0.13, 0, 0, 0, 0xe8c79a, { seg: 6 });
-      g.cyl(0.012, 0.012, 0.03, 0, 0, 0, 0x2b2d33);
-      g.cyl(0.055, 0.055, 0.8, 0, 0.13, 0, C.pencil, { seg: 6 });
+      g.cyl(0.016, 0.002, 0.04, 0, 0, 0, 0x2b2d33, { seg: 12 });                         // graphite point
+      g.cyl(0.055, 0.016, 0.13, 0, 0.035, 0, 0xe8c79a, { seg: 6 });                       // the sharpened wood, as wide as the barrel where they meet
+      g.cyl(0.055, 0.055, 0.8, 0, 0.165, 0, C.pencil, { seg: 6 });
     }, 0x7a5010, true, 'gloss'));
-    pencil.add(E.mesh(g => { g.cyl(0.058, 0.058, 0.07, 0, 0.93, 0, 0xc9ced6); for (let i = 0; i < 3; i++) g.ring(0.059, 0.004, 0, 0.945 + i * 0.02, 0, 0xa9aeb6, { rx: L }); }, 0x444444, false, 'metal'));
-    pencil.add(E.mesh(g => { g.rcyl(0.055, 0.1, 0, 1.0, 0, 0xf28aa0, { b: 0.025 }); }, 0x7a3040, false, 'rubber'));
+    pencil.add(E.mesh(g => { g.cyl(0.058, 0.058, 0.07, 0, 0.965, 0, 0xc9ced6); for (let i = 0; i < 3; i++) g.ring(0.059, 0.004, 0, 0.98 + i * 0.02, 0, 0xa9aeb6, { rx: L }); }, 0x444444, false, 'metal'));
+    pencil.add(E.mesh(g => { g.rcyl(0.055, 0.1, 0, 1.035, 0, 0xf28aa0, { b: 0.025 }); }, 0x7a3040, false, 'rubber'));
     pencil.userData.held = Q(-0.3, 0, 0.25);
     pencil.userData.kind = 'pencil';
     nodes.bat1 = battery(E); nodes.bat2 = battery(E);

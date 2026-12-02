@@ -439,6 +439,7 @@ export class Repair {
         E.handler = null; E.frozen = false;
         if (d?.up) E.updaters.delete(d.up);
         d = null;
+        if (tool) E.glow(o, false);
         for (const m of dirt) m.visible = false;
         sfx.sparkle();
         E.sparks(E.bounds([o]).getCenter(V()), 0.4, 6);
@@ -451,7 +452,7 @@ export class Repair {
           this._acted();
           if (tool) {
             if (!E.pick(p.x, p.y, [tool, o, ...dirt])) return;
-            E.glow(tool, false);
+            E.glow(tool, false); E.glow(o, true);        // tool in hand: now the thing to clean lights up
             d = this._lift(tool, p);
             d.up = dt => tool.position.lerp(d.want, 1 - Math.exp(-dt * 24));
             E.updaters.add(d.up);
@@ -476,7 +477,7 @@ export class Repair {
         up: async () => {
           if (!d) return;
           E.frozen = false;
-          if (tool) { E.updaters.delete(d.up); await this.home(tool); E.glow(tool, true); }
+          if (tool) { E.updaters.delete(d.up); E.glow(o, false); await this.home(tool); E.glow(tool, true); }
           d = null;
         },
       };
