@@ -849,6 +849,11 @@ document.addEventListener('visibilitychange', () => audio.setPaused(document.hid
   $('loading').classList.add('hidden');
   poki.loaded();
   showHome({ snap: true });
+  // a quick suggestion to put headphones on, which fades away by itself
+  // (the settings note steps aside meanwhile and comes back once it has gone)
+  const ph = $('phones');
+  ph.classList.remove('hidden'); document.body.classList.add('phonesNote');
+  setTimeout(() => { ph.classList.add('out'); setTimeout(() => { ph.classList.add('hidden'); document.body.classList.remove('phonesNote'); }, 450); }, 2800);
   // ?play / ?level=N go straight onto the mat (for testing)
   if (qs.has('play') || qs.has('level')) {
     const i = Math.min(LEVELS.length - 1, Math.max(0, (+qs.get('level') || 1) - 1));

@@ -63,9 +63,9 @@ button:focus-visible { outline: 2px dashed var(--ink); outline-offset: 4px; }
 /* the splash: the game's name exactly as it is printed on the cutting mat, on the mat's blue with its faint grid */
 #loading { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4vh;
   background: linear-gradient(rgba(225,245,255,.07) 1px, transparent 1px) 0 0 / 46px 46px, linear-gradient(90deg, rgba(225,245,255,.07) 1px, transparent 1px) 0 0 / 46px 46px, #236a86; }
-#logo { width: min(44vw, 440px); aspect-ratio: 1600 / 520; opacity: 0; transition: opacity .35s; }
+#logo { width: min(58vw, 600px); aspect-ratio: 1600 / 520; opacity: 0; transition: opacity .35s; }
 #logo.on { opacity: 1; }
-@media (orientation: portrait) { #logo { width: min(72vw, 380px); } }
+@media (orientation: portrait) { #logo { width: min(88vw, 480px); } }
 #loading .spin { width: 38px; height: 38px; color: #f1e7cf; animation: spin 1.6s linear infinite; }   /* a turning gear */
 @keyframes spin { to { rotate: 360deg; } }
 
@@ -82,6 +82,17 @@ button:focus-visible { outline: 2px dashed var(--ink); outline-offset: 4px; }
 #fixed b { position: relative; font-size: 46px; line-height: 1; }
 #fixed svg { position: absolute; left: 24px; bottom: 9px; width: 120px; height: 14px; }
 #fixed.out .note { transition: opacity .35s, transform .35s; opacity: 0; transform: translateY(-14px) rotate(-3deg); }
+
+/* ---------- on launch: a small note suggesting headphones, gone after a few seconds ---------- */
+#phones { position: fixed; left: 50%; top: calc(18px + var(--sat)); z-index: 6; translate: -50% 0; pointer-events: none; }
+#phones .note { padding: 8px 20px 10px 16px; rotate: -2deg; font-size: 20px; line-height: 1; white-space: nowrap; animation: noteIn .45s cubic-bezier(.2, 1.6, .4, 1); }
+#phones .note > span:not(.paper) { position: relative; display: inline-flex; align-items: center; gap: 10px; }
+#phones svg { width: 28px; height: 28px; flex: none; margin-top: -2px; }
+#phones.out .note { transition: opacity .4s, transform .4s; opacity: 0; transform: translateY(-12px) rotate(-1deg); }
+@media (max-width: 560px) { #phones .note { font-size: 18px; padding: 7px 16px 9px 14px; } }
+/* settings steps aside while the note is up, and comes back when it has gone */
+#hSet { transition: opacity .35s; }
+body.phonesNote #hSet { opacity: 0; pointer-events: none; }
 
 /* ---------- hint hand ---------- */
 :root { --tutorial-hand-size: 52px; }
@@ -119,6 +130,7 @@ button:focus-visible { outline: 2px dashed var(--ink); outline-offset: 4px; }
     <symbol id="i-home" viewBox="0 0 24 24"><path class="ink" d="M3.4 11.6 L12.1 4.1 L20.7 11.3"/><path class="ink" d="M6 9.9 L6.2 19.7 L10.1 19.5 L10.2 14.6 L13.9 14.7 L13.8 19.6 L18 19.4 L18.1 9.8"/></symbol>
     <symbol id="i-refix" viewBox="0 0 24 24"><path class="ink" d="M19 9.4 Q16.6 4.2 11.4 4.6 Q4.6 5.3 4.5 12.2 Q4.8 19.2 11.9 19.5 Q17.4 19.3 19.4 14.3"/><path class="ink" d="M19.8 4.2 L19.3 9.7 L13.9 9.3"/></symbol>
     <symbol id="i-box" viewBox="0 0 30 30"><path class="ink" d="M4.6 5.4 Q14 4.2 24.8 5 Q25.6 15 24.9 25.2 Q15 26 5.2 25.4 Q4.2 15.2 4.6 5.4Z"/><path class="tick" d="M7.4 15.6 L12.6 21.2 L27.4 3.8" fill="none" stroke="#3f9a45" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-phones" viewBox="0 0 24 24"><path class="ink" d="M4.2 15.4 L4.3 12.6 Q4.6 4.6 12.1 4.4 Q19.4 4.7 19.8 12.4 L19.8 15.4"/><path class="ink" d="M4.4 13.6 Q7.6 13.1 7.9 14.5 L8 18.6 Q7.7 20.2 5.6 19.8 Q4.3 19.5 4.3 18 Z"/><path class="ink" d="M19.6 13.6 Q16.4 13.1 16.1 14.5 L16 18.6 Q16.3 20.2 18.4 19.8 Q19.7 19.5 19.7 18 Z"/></symbol>
     <symbol id="i-under" viewBox="0 0 120 12" preserveAspectRatio="none"><path class="mark" stroke-width="5" d="M3 8.2 C 30 4.6, 70 7.4, 117 4"/></symbol>
   </defs>
 </svg>
@@ -143,6 +155,8 @@ button:focus-visible { outline: 2px dashed var(--ink); outline-offset: 4px; }
 <div id="hud" class="layer hidden">
   <div class="corner r"><button class="note nb" id="bHome" aria-label="Home"><span class="paper b"></span><i class="tape t"></i><svg><use href="#i-home"/></svg></button></div>
 </div>
+
+<div id="phones" class="hidden" aria-live="polite"><div class="note"><span class="paper"></span><i class="tape t"></i><span>Best experienced with<svg role="img" aria-label="headphones"><use href="#i-phones"/></svg></span></div></div>
 
 <div id="fixed" class="hidden" aria-live="polite"><div class="note"><span class="paper"></span><i class="tape t"></i><b>Fixed!</b><svg><use href="#i-under"/></svg></div></div>
 
