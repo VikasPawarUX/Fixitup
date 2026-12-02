@@ -14,17 +14,21 @@ import { makeJournal } from './journal.js';
 
 const $ = id => document.getElementById(id);
 const qs = new URLSearchParams(document.documentElement.hasAttribute('data-poki-build') ? '' : location.search);
-const KEY = 'fixitup.v1';
+// A Poki build carries a build stamp (see build.sh): each build keeps its own save, so a new upload always starts
+// fresh at the first object, and older builds' saves are cleared away
+const BUILD = document.documentElement.dataset.saveBuild;
+const KEY = 'fixitup.v1' + (BUILD ? '.' + BUILD : '');
+try { if (BUILD) for (const k of Object.keys(localStorage)) if (k.startsWith('fixitup.v1') && k !== KEY) localStorage.removeItem(k); } catch (_) {}
 const save = Object.assign({ fixed: {}, music: true, sfx: true }, JSON.parse(localStorage.getItem(KEY) || '{}'));
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (_) {} };
 if (qs.has('reset')) { save.fixed = {}; delete save.arrived; delete save.order; store(); }
 
 // ---------- workshop progression ----------
-// Four objects wait on the bench at first. Each first-time repair brings the next one in the queue, set down at
+// Only the first object is ready at first; the rest wait locked. Each first-time repair brings the next one in the queue, set down at
 // the right-hand end of the bench, which simply grows: nothing is locked away, nothing moves to a shelf.
 // Everything is keyed by each level's stable id, so later content updates never reset anyone's workshop.
-const START = ['console', 'cassette', 'rc', 'camera'];
-const QUEUE = ['record', 'radio', 'clock', 'musicbox', 'phone', 'arcade'];
+const START = ['console'];
+const QUEUE = ['cassette', 'rc', 'camera', 'record', 'radio', 'clock', 'musicbox', 'phone', 'arcade'];
 const ORDER = [...START, ...QUEUE];                 // the repair journey, left to right along the bench
 const byId = id => LEVELS.findIndex(l => l.id === id);
 const known = id => byId(id) >= 0;

@@ -12,9 +12,9 @@ from where the objects actually stand, and each has a small handwritten number. 
 (with a little inertia), or use a trackpad or mouse wheel; the mat with the logo stays in view below. Only the
 next unfinished object is highlighted (white outline, soft glow, pulse, yellow marker strokes), but any broken
 object can be tapped. After a repair the view glides to the next unfinished object; on opening the game it
-starts there. The bench starts with four objects (console, cassette, RC buggy, camera); the first repair of any
-object brings the next one to the end of the bench in this order: record player, radio, alarm clock, music box,
-telephone, arcade cabinet. Nothing is ever locked, hidden or moved away. Repairing an object again never brings a
+starts there. A new workshop starts with only the Pocket Console ready; every other object waits on the bench,
+faded and locked. The first repair of each object unlocks the next one in this order: cassette player, RC buggy,
+camera, record player, radio, alarm clock, music box, telephone, arcade cabinet. Nothing is ever locked, hidden or moved away. Repairing an object again never brings a
 new one.
 
 The mat doubles as a workshop journal: beside the game's name (to its right on wide screens, under it on phones)
@@ -43,6 +43,9 @@ Debug URL flags: `?play` (start on the bench), `?home` (start on the home screen
 ```
 
 This writes `build/fix-it-up.zip`. It is the same game with the Poki SDK script added.
+Every build starts fresh: the page carries a build stamp and keeps its save under it, so no progress from an earlier
+upload carries over (only the first object unlocked). Once the game is live, build updates with
+`./build.sh --keep-saves` so players keep their progress.
 
 ## Files
 
