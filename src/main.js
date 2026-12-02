@@ -12,6 +12,7 @@ import { buildWorkshop, layoutDecor, writeTitle } from './workshop.js';
 import { decalTexture } from './materials.js';
 import { makeJournal } from './journal.js';
 
+performance.mark('fx:main');
 const $ = id => document.getElementById(id);
 const qs = new URLSearchParams(document.documentElement.hasAttribute('data-poki-build') ? '' : location.search);
 // A Poki build carries a build stamp (see build.sh): each build keeps its own save, so a new upload always starts
@@ -839,21 +840,26 @@ document.addEventListener('visibilitychange', () => audio.setPaused(document.hid
 
 // ---------- boot ----------
 (async () => {
+  performance.mark('fx:boot');
   await poki.init();
+  performance.mark('fx:sdk');
   // the model labels are painted with Lilita One, so it must be ready before the bench is built
-  await Promise.all([document.fonts?.load('40px "Lilita One"'), document.fonts?.load('700 40px Kalam'), document.fonts?.load('600 40px "Edu AU VIC WA NT Hand"')]).catch(() => {});
+  await Promise.all([document.fonts?.load('40px "Lilita One"'), document.fonts?.load('700 40px Kalam')]).catch(() => {});
   await document.fonts?.ready;
+  performance.mark('fx:fonts');
   writeTitle(E, workshop);   // the name written on the cutting mat (it needs the handwriting font)
   journal = makeJournal(E, workshop.userData.mat);   // and the workshop journal beside it
   document.body.classList.remove('booting');
   $('loading').classList.add('hidden');
   poki.loaded();
   showHome({ snap: true });
+  performance.mark('fx:home');
+  E.r.domElement && requestAnimationFrame(() => requestAnimationFrame(() => performance.mark('fx:frame')));
   // a quick suggestion to put headphones on, which fades away by itself
   // (the settings note steps aside meanwhile and comes back once it has gone)
   const ph = $('phones');
-  ph.classList.remove('hidden'); document.body.classList.add('phonesNote');
-  setTimeout(() => { ph.classList.add('out'); setTimeout(() => { ph.classList.add('hidden'); document.body.classList.remove('phonesNote'); }, 450); }, 2800);
+  if (ph) ph.classList.remove('hidden'), document.body.classList.add('phonesNote');
+  if (ph) setTimeout(() => { ph.classList.add('out'); setTimeout(() => { ph.classList.add('hidden'); document.body.classList.remove('phonesNote'); }, 450); }, 2800);
   // ?play / ?level=N go straight onto the mat (for testing)
   if (qs.has('play') || qs.has('level')) {
     const i = Math.min(LEVELS.length - 1, Math.max(0, (+qs.get('level') || 1) - 1));

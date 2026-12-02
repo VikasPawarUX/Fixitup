@@ -149,7 +149,7 @@ export function layoutDecor(root, portrait, span = { x0: 0, x1: 0 }) {
 }
 
 // ---------- the game's name, hand-written on the cutting mat ----------
-// In the same pale ink as the mat's ruler numbers, in a hand-written face (Edu AU VIC WA NT Hand), with a slightly worn
+// In the same pale ink as the mat's ruler numbers, in the game's marker lettering (Kalam Bold), with a slightly worn
 // texture. It lies on the mat just below the number row, in the strip of mat that every home screen shows, and
 // stays clear of the repair area.
 export function writeTitle(E, root) {

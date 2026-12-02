@@ -7,6 +7,9 @@ import { sfx } from '../sfx.js';
 import { pixelScreen } from '../pixelscreen.js';
 import { pcbTexture, decalMesh, crackTexture } from '../materials.js';
 
+// once a lead is unplugged the old screen loses power and goes dark (and stays dark from then on)
+const screenOff = ctx => ctx.nodes.oldScreen?.userData.screen.set('off', false);
+
 // a sunny ABS shell with charcoal keys and magenta action buttons: it reads clearly on the blue mat
 const C = {
   shell: 0xf2b636, shellBack: 0xe2a12a, shellIn: 0xc98d22, charcoal: 0x2b2e36, magenta: 0xd8336a, magentaDark: 0xa82352,
@@ -316,11 +319,11 @@ export default {
     { t: 'place', items: ['btnA', 'btnB'], slots: ['slotA', 'slotB'], focus: ['face', 'body', 'btnA', 'btnB'] },
     {
       t: 'pull', item: 'plugR', dir: [0, 0, 1], dist: 0.26, rest: [-0.2, 0.23, 0.26], restRot: [0, 0.3, 0], focus: ['body', 'plugR'], zoom: { margin: 1.25 },
-      after: (ctx, E) => { ctx.loose.add('plugR'); ctx.home.plugR = homeOf(ctx, ctx.nodes.plugR); },
+      after: (ctx, E) => { ctx.loose.add('plugR'); ctx.home.plugR = homeOf(ctx, ctx.nodes.plugR); screenOff(ctx); },
     },
     {
       t: 'pull', item: 'plugG', dir: [0, 0, 1], dist: 0.26, rest: [0.22, 0.23, 0.28], restRot: [0, -0.35, 0], focus: ['body', 'plugG'], zoom: { margin: 1.25 },
-      after: (ctx, E) => { ctx.loose.add('plugG'); ctx.home.plugG = homeOf(ctx, ctx.nodes.plugG); },
+      after: (ctx, E) => { ctx.loose.add('plugG'); ctx.home.plugG = homeOf(ctx, ctx.nodes.plugG); screenOff(ctx); },
     },
     { t: 'remove', item: 'oldScreen', to: 'tray', at: [0, 0.07, 0.02], atRot: [0, 0.25, 0.04], focus: ['body', 'tray'] },
     { t: 'place', items: ['newScreen'], slots: ['screenSlot'], focus: ['body', 'newScreen'] },
