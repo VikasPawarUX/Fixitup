@@ -1,0 +1,71 @@
+{
+  "ui": {
+    "settings": "Instellingen",
+    "music": "Muziek",
+    "sounds": "Geluiden",
+    "language": "Taal",
+    "done": "Klaar",
+    "refix": "Opnieuw",
+    "fixed": "Gerepareerd!",
+    "bestWith": "Het mooist met",
+    "headphones": "koptelefoon",
+    "home": "Start"
+  },
+  "objects": {
+    "console": {
+      "name": "Zakconsole",
+      "note": "Weet je nog dat twee AA-batterijen urenlang avontuur betekenden?"
+    },
+    "cassette": {
+      "name": "Cassettespeler",
+      "note": "Toen een playlist maken betekende dat je je lievelingsnummers op een bandje opnam."
+    },
+    "rc": {
+      "name": "Radiografische auto",
+      "note": "Elke oprit was een racebaan."
+    },
+    "camera": {
+      "name": "Instantcamera",
+      "note": "Toen elke foto een kleine verrassing was."
+    },
+    "record": {
+      "name": "Platenspeler",
+      "note": "Een zacht gekraak voor de muziek maakte alles bijzonder."
+    },
+    "radio": {
+      "name": "Retroradio",
+      "note": "Je favoriete zender zoeken hoorde bij de lol."
+    },
+    "clock": {
+      "name": "Wekker",
+      "note": "Vóór de smartphone begon de ochtend met een mechanisch gerinkel."
+    },
+    "musicbox": {
+      "name": "Muziekdoosje",
+      "note": "Een klein melodietje dat duizend herinneringen terugbrengt."
+    },
+    "phone": {
+      "name": "Ouderwetse telefoon",
+      "note": "Toen je het nummer van een vriend nog uit je hoofd kende."
+    },
+    "arcade": {
+      "name": "Arcadekast",
+      "note": "Nog één munt. Nog één kans op de highscore."
+    },
+    "letter": {
+      "name": "Voor jou",
+      "note": "Een klein envelopje op de werkbank, voor wie alles heeft gerepareerd."
+    }
+  },
+  "letter": {
+    "envelope": "Voor jou",
+    "greet": "Beste klusser,",
+    "paras": [
+      "Ik ben UX-designer in Singapore en vind het heerlijk om dingen te repareren.",
+      "Ik heb dit kleine spel gemaakt om het plezier te vieren van oude schatten repareren en vergeten herinneringen weer tot leven brengen.",
+      "Bedankt dat je een stukje van je tijd in mijn werkplaats hebt doorgebracht."
+    ],
+    "close": "Blijf dingen repareren!",
+    "sign": "— Vikas"
+  }
+}

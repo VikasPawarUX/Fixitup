@@ -5,6 +5,7 @@
 import { THREE, G, softDot } from './kit.js';
 import { makeMaterials } from './materials.js';
 import { Outline } from './outline.js';
+const TOP_LAYER = 4;    // the part in hand, drawn again on top of everything
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 export const ease = {
@@ -506,7 +507,28 @@ export class Engine {
     this.afterCamera?.();
     // the outline keeps a constant on-screen width and breathes very slightly
     this.r.render(this.scene, this.cam);
+    this._renderRaised();
     this.outline.render();
+  }
+
+  // ---------- the part in hand stays in front ----------
+  // A held part is drawn a second time over the finished frame (depth cleared), so nothing it passes behind, such
+  // as a lid, a casing or glass, can cover it. It keeps its own shadow and lighting from the first pass.
+  raise(o, on = true) {
+    this.raised ??= new Set();
+    if (on) this.raised.add(o); else this.raised.delete(o);
+    o.traverse(m => { if (m.isMesh) m.layers[on ? 'enable' : 'disable'](TOP_LAYER); });
+    if (on) this.scene.traverse(l => { if (l.isLight) l.layers.enable(TOP_LAYER); });
+  }
+  _renderRaised() {
+    if (!this.raised?.size) return;
+    const R = this.r, sc = this.scene, bg = sc.background, auto = R.autoClear, sh = R.shadowMap.autoUpdate;
+    sc.background = null; R.autoClear = false; R.shadowMap.autoUpdate = false;
+    R.clearDepth();
+    this.cam.layers.set(TOP_LAYER);
+    R.render(sc, this.cam);
+    this.cam.layers.set(0);
+    sc.background = bg; R.autoClear = auto; R.shadowMap.autoUpdate = sh;
   }
 }
 

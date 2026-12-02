@@ -1,0 +1,71 @@
+{
+  "ui": {
+    "settings": "Einstellungen",
+    "music": "Musik",
+    "sounds": "Töne",
+    "language": "Sprache",
+    "done": "Fertig",
+    "refix": "Nochmal",
+    "fixed": "Repariert!",
+    "bestWith": "Am schönsten mit",
+    "headphones": "Kopfhörern",
+    "home": "Start"
+  },
+  "objects": {
+    "console": {
+      "name": "Taschenkonsole",
+      "note": "Weißt du noch, als zwei AA-Batterien stundenlange Abenteuer bedeuteten?"
+    },
+    "cassette": {
+      "name": "Kassettenspieler",
+      "note": "Als eine Playlist hieß, die Lieblingslieder auf Kassette aufzunehmen."
+    },
+    "rc": {
+      "name": "RC-Auto",
+      "note": "Jede Einfahrt war eine Rennstrecke."
+    },
+    "camera": {
+      "name": "Sofortbildkamera",
+      "note": "Damals, als jedes Foto eine kleine Überraschung war."
+    },
+    "record": {
+      "name": "Plattenspieler",
+      "note": "Ein leises Knistern vor der Musik, und alles fühlte sich besonders an."
+    },
+    "radio": {
+      "name": "Retro-Radio",
+      "note": "Den Lieblingssender zu finden, gehörte zum Spaß dazu."
+    },
+    "clock": {
+      "name": "Wecker",
+      "note": "Vor den Smartphones begann der Morgen mit einem mechanischen Klingeln."
+    },
+    "musicbox": {
+      "name": "Spieluhr",
+      "note": "Eine kleine Melodie, die tausend Erinnerungen wecken kann."
+    },
+    "phone": {
+      "name": "Altes Telefon",
+      "note": "Als man die Nummern seiner Freunde noch auswendig wusste."
+    },
+    "arcade": {
+      "name": "Spielautomat",
+      "note": "Noch eine Münze. Noch eine Chance auf den Highscore."
+    },
+    "letter": {
+      "name": "Für dich",
+      "note": "Ein kleiner Umschlag auf der Werkbank, für alle, die alles wieder heil gemacht haben."
+    }
+  },
+  "letter": {
+    "envelope": "Für dich",
+    "greet": "Liebe Bastlerseele,",
+    "paras": [
+      "Ich komme aus Singapur, arbeite im UX-Design und repariere für mein Leben gern Dinge.",
+      "Dieses kleine Spiel habe ich gemacht, um die Freude am Reparieren alter Schätze zu feiern und vergessene Erinnerungen wieder lebendig werden zu lassen.",
+      "Danke, dass du ein bisschen deiner Zeit in meiner Werkstatt verbracht hast."
+    ],
+    "close": "Reparier weiter!",
+    "sign": "— Vikas"
+  }
+}

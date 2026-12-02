@@ -6,9 +6,9 @@ import { THREE } from '../kit.js';
 import { V, ease } from '../engine.js';
 import { sfx } from '../sfx.js';
 import { decalMesh, decalTexture } from '../materials.js';
-import { Q, L, FONT, tray, loosen, hop } from './parts.js';
+import { Q, L, FONT, tray, loosen, hop, homeOf } from './parts.js';
 
-const C = { body: 0x2f4f9a, side: 0x27427f, trim: 0xf2b636, dark: 0x1c1f26, panel: 0x23262e };
+const C = { body: 0x3f74e0, side: 0x8b45d6, trim: 0xffc23a, orange: 0xff8a2a, dark: 0x3b3f4a, panel: 0x4a4f5c, vent: 0x2c3f8a, edge: 0x1a2c66 };
 // the side silhouette as (z, y), front at +z
 const SIDE = [[-0.45, 0], [0.45, 0], [0.45, 0.82], [0.68, 0.84], [0.68, 0.97], [0.32, 1.0], [0.22, 1.62], [0.44, 1.68], [0.44, 1.92], [-0.45, 1.92]];
 const TILT = -0.16;                                   // the screen leans back
@@ -25,6 +25,22 @@ const WIRE_V = V(-0.25, 0.42, -0.3), WIRE_P = V(0.34, 0.06, -0.41);
 const BACK = V(0, 0.97, -0.47);
 const LID_OPEN = -1.75;
 const QV = Q(TILT - L, 0, 0), QP = Q(-L, 0, 0);
+// where the lid lies while the panel is open: in front of the cabinet, beside the spare controls, so it stays in the
+// same shot as the panel and the parts being fitted
+const lidRest = E => (E.portrait ? V(-0.05, 0.02, 1.3) : V(1.15, 0.02, 0.8));
+// the open control panel, for framing the steps that fit its parts
+// one shot for all three: the panel, the lid and every spare control where they lie when the fitting starts. It is
+// measured once (per orientation), so carrying a part in and fitting it never moves the camera
+const fitShot = (ctx, E) => {
+  if (ctx.fitShot?.portrait !== E.portrait) {
+    const box = E.bounds(['lid', 'joystick', 'btnA', 'btnB'].map(k => ctx.nodes[k]));
+    ctx.fitShot = { portrait: E.portrait, pts: [...panelArea(ctx), box.min.clone(), box.max.clone()] };
+  }
+  return ctx.fitShot.pts;
+};
+// the open back's work light fades up when the back comes off and out when it goes on again
+const workLight = (ctx, E, on) => { const l = ctx.nodes.cab.userData.work, from = l.intensity, to = on ? 1.8 : 0; return E.tween(0.4, t => { l.intensity = from + (to - from) * t; }); };
+const panelArea = ctx => [V(-0.5, 0.82, 0.3), V(0.5, 0.95, 0.68)].map(p => ctx.nodes.cab.localToWorld(p));
 
 // ---------- the pixel game on the screen ----------
 const SW = 128, SH = 96;
@@ -122,9 +138,9 @@ function display(E, old = false) {
 function rearPanel(E) {
   const r = E.mesh(g => {
     g.rbox(0.92, 1.8, 0.04, 0, -0.9, 0, C.side, { r: 0.015 });
-    for (let i = 0; i < 6; i++) g.rbox(0.4, 0.025, 0.01, 0, 0.45 - i * 0.06, -0.022, 0x1a2a50, { r: 0.006 });   // vents
-    g.rbox(0.12, 0.05, 0.02, 0, -0.75, -0.025, 0x1a2a50, { r: 0.01 });                                         // a finger pull
-  }, 0x0a1430, true, 'gloss');
+    for (let i = 0; i < 6; i++) g.rbox(0.4, 0.025, 0.01, 0, 0.45 - i * 0.06, -0.022, C.vent, { r: 0.006 });   // vents
+    g.rbox(0.12, 0.05, 0.02, 0, -0.75, -0.025, C.vent, { r: 0.01 });                                         // a finger pull
+  }, C.edge, true, 'gloss');
   r.userData.kind = 'rear';
   return r;
 }
@@ -149,18 +165,21 @@ function cabinet(E, fixed) {
     g.rbox(0.36, 0.26, 0.02, -0.22, 0.3, -0.33, 0x2f7a4a, { r: 0.008 });
     g.rbox(0.3, 0.2, 0.18, 0.22, 0.06, -0.25, 0x6a7078, { r: 0.02 });
     g.rbox(0.07, 0.05, 0.02, SOCK_P.x, SOCK_P.y - 0.025, -0.34, 0x111111, { r: 0.006 });
-  }, 0x0a1430, true, 'gloss'));
+  }, C.edge, true, 'gloss'));
   grp.add(E.mesh(g => {
-    for (const s of [-1, 1]) g.beam([s * 0.53, 0.04, 0.45], [s * 0.53, 0.82, 0.45], 0.02, C.trim);     // trim on the front edges
-    g.rbox(0.18, 0.26, 0.01, -0.22, 0.24, 0.452, 0x3a3e46, { r: 0.01 });                               // coin door
+    for (const s of [-1, 1]) g.beam([s * 0.53, 0.04, 0.45], [s * 0.53, 0.82, 0.45], 0.02, C.orange);   // trim on the front edges
+    g.rbox(0.18, 0.26, 0.01, -0.22, 0.24, 0.452, 0x5a5f6b, { r: 0.01 });                               // coin door
+    g.rbox(0.95, 0.025, 0.01, 0, 0.78, 0.452, C.trim, { r: 0.006 });                                      // a yellow stripe under the panel
     for (const dx of [-0.04, 0.04]) g.rbox(0.025, 0.06, 0.01, -0.22 + dx, 0.4, 0.458, 0xe8433a, { r: 0.006 });
   }, 0x222222, false, 'metal'));
   // the marquee (it lights up when the cabinet is on)
   const marqueeMat = new THREE.MeshStandardMaterial({ map: decalTexture(512, 120, (x, w, h) => {
-    const gr = x.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#1a1f6a'); gr.addColorStop(1, '#3a1a6a'); x.fillStyle = gr; x.fillRect(0, 0, w, h);
-    x.font = FONT(74); x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#ffd23a'; x.fillText('COMET CADET', w / 2, h / 2 + 4);
+    const gr = x.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#2a3fb0'); gr.addColorStop(1, '#7a2fc0'); x.fillStyle = gr; x.fillRect(0, 0, w, h);
+    x.font = FONT(74); x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
+    x.strokeStyle = '#c2410c'; x.lineWidth = 10; x.strokeText('COMET CADET', w / 2, h / 2 + 4);
+    x.fillStyle = '#ffd23a'; x.fillText('COMET CADET', w / 2, h / 2 + 4);
     x.fillStyle = '#5ee0ff'; for (let i = 0; i < 12; i++) x.fillRect(20 + i * 42, 10, 6, 6);
-  }), emissive: 0xffffff, emissiveIntensity: 0.05, roughness: 0.4 });
+  }), emissive: 0xffffff, emissiveIntensity: 0.22, roughness: 0.4 });
   marqueeMat.emissiveMap = marqueeMat.map;
   const marquee = new THREE.Mesh(new THREE.PlaneGeometry(0.88, 0.2), marqueeMat);
   marquee.position.set(0, 1.8, 0.422); marquee.userData.fx = true; marquee.raycast = () => {};
@@ -169,7 +188,7 @@ function cabinet(E, fixed) {
   const shape = new THREE.Shape([V(-0.47, 0), V(0.47, 0), V(0.47, -0.37), V(-0.47, -0.37)].map(v => new THREE.Vector2(v.x, v.y)));
   for (const [p, r] of [[JOY, 0.035], [BTN_A, 0.05], [BTN_B, 0.05]]) { const h = new THREE.Path(); h.absarc(p.x, -(p.z - HINGE.z), r, 0, Math.PI * 2, true); shape.holes.push(h); }
   const lid = new THREE.Group();
-  const lidMesh = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.03, bevelEnabled: false, curveSegments: 20 }).rotateX(-L), new THREE.MeshStandardMaterial({ color: 0x3a3e46, roughness: 0.5, metalness: 0.2 }));
+  const lidMesh = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.03, bevelEnabled: false, curveSegments: 20 }).rotateX(-L), new THREE.MeshStandardMaterial({ color: 0x555b68, roughness: 0.5, metalness: 0.2 }));
   lidMesh.userData.solid = true; lidMesh.castShadow = true;
   lid.add(lidMesh);
   const art = decalMesh(0.9, 0.34, 300, (x, w, h) => {
@@ -201,7 +220,11 @@ function cabinet(E, fixed) {
   }
   const rear = rearPanel(E); rear.position.copy(BACK); rear.name = 'rear';
   grp.add(rear);
-  grp.userData = { lid, marqueeMat, power };
+  // a work light for the open back: off while the back is on, it brightens the board, the supply and the sockets
+  const work = new THREE.PointLight(0xfff0dc, 0, 1.6, 2);
+  work.position.set(0, 0.75, -0.62);
+  grp.add(work);
+  grp.userData = { lid, marqueeMat, power, work };
   return grp;
 }
 
@@ -226,9 +249,10 @@ export default {
       btnASlot: { parent: cab, pos: BTN_A, quat: Q(), kind: 'btnA' },
       btnBSlot: { parent: cab, pos: BTN_B, quat: Q(), kind: 'btnB' },
       dispSlot: { parent: cab, pos: DISP, quat: Q(TILT, 0, 0), kind: 'display' },
-      sockV: { parent: cab, pos: SOCK_V, quat: QV, kind: 'vplug' },
-      sockP: { parent: cab, pos: SOCK_P, quat: QP, kind: 'pplug' },
+      sockV: { parent: cab, pos: SOCK_V, quat: QV, kind: 'vplug', beacon: true },
+      sockP: { parent: cab, pos: SOCK_P, quat: QP, kind: 'pplug', beacon: true },
       backSlot: { parent: cab, pos: BACK, quat: Q(), kind: 'rear' },
+      lidSlot: { parent: cab, pos: HINGE, quat: Q() },
     };
     const end = (k, at) => () => (at ? cab.localToWorld(at.clone()) : ctx.nodes[k].localToWorld(ctx.nodes[k].userData.tail.clone()));
     const game = { on: false, live: false, t: 0, x: 24, tx: 24, y: 0, vy: 0, sx: 92, caught: false, score: 0, fx: [] };
@@ -238,7 +262,7 @@ export default {
       focus: ['main'],
       shadows: ['cab'],
       update(dt) { if (game.live) { stepGame(game, dt); draw(); } },
-      power(on) { game.on = on; cab.userData.marqueeMat.emissiveIntensity = on ? 0.9 : 0.05; draw(); },
+      power(on) { game.on = on; cab.userData.marqueeMat.emissiveIntensity = on ? 0.9 : 0.22; draw(); },
       draw,
       dispose() { for (const w of wires) w.remove(); for (const k of ['display', 'oldDisplay']) ctx.nodes[k]?.userData.tex?.dispose(); },
     };
@@ -267,22 +291,34 @@ export default {
 
   steps: [
     {
+      // the control panel's lid lifts off and is set down on the mat beside the cabinet, where it stays in view
       t: 'tap', item: 'lid', press: false, focus: ['cab'],
-      async run(ctx, E) { sfx.open(); await E.tween(0.5, t => { ctx.nodes.lid.rotation.x = LID_OPEN * t; }, ease.out); },
+      async run(ctx, E) {
+        const lid = ctx.nodes.lid;
+        sfx.open();
+        await E.tween(0.25, t => { lid.rotation.x = LID_OPEN * 0.3 * t; }, ease.out);
+        ctx.root.attach(lid);
+        await E.move(lid, { pos: lidRest(E), quat: Q(0, E.portrait ? 0 : 0.12, 0), dur: 0.55, arc: 0.45, ez: ease.inOut });
+        sfx.drop(); E.squash(lid, 0.06);
+        ctx.home.lid = homeOf(ctx, lid);
+        lid.userData.frameBox = E.bounds([lid]).clone();
+      },
     },
-    { t: 'place', items: ['joystick'], slots: ['joySlot'], focus: ['lid', 'joystick'], zoom: { margin: 1.4 }, onSnap: () => sfx.click() },
-    { t: 'place', items: ['btnA'], slots: ['btnASlot'], focus: ['lid', 'btnA'], zoom: { margin: 1.4 }, onSnap: () => sfx.click() },
-    { t: 'place', items: ['btnB'], slots: ['btnBSlot'], focus: ['lid', 'btnB'], zoom: { margin: 1.4 }, onSnap: () => sfx.click() },
+    { t: 'place', items: ['joystick'], slots: ['joySlot'], focus: fitShot, zoom: { margin: 1.15, persp: true }, onSnap: () => sfx.click() },
+    { t: 'place', items: ['btnA'], slots: ['btnASlot'], focus: fitShot, zoom: { margin: 1.15, persp: true }, onSnap: () => sfx.click() },
+    { t: 'place', items: ['btnB'], slots: ['btnBSlot'], focus: fitShot, zoom: { margin: 1.15, persp: true }, onSnap: () => sfx.click() },
     {
-      t: 'tap', item: 'lid', press: false, focus: ['cab'],
-      async run(ctx, E) { await E.tween(0.4, t => { ctx.nodes.lid.rotation.x = LID_OPEN * (1 - t); }, ease.in); sfx.close(); },
+      // put the lid back on: drag it from the mat onto the panel (it glows, and its ghost shows where it goes)
+      t: 'move', item: 'lid', to: 'lidSlot', focus: ['cab', 'lid'],
+      after: (ctx) => { const lid = ctx.nodes.lid; delete ctx.home.lid; lid.userData.frameBox = null; },
     },
     { t: 'flip', item: 'cab', axis: 'y', angle: Math.PI, lift: 0.3, focus: ['cab'] },
     {
       // the back lifts off and lies on the mat (the cabinet is turned round, so its own -z faces you)
       t: 'pull', item: 'rear', dir: [0, 0, -1], dist: 0.35, sound: 'open', focus: ['cab'],
       before: (ctx, E, r) => { r.step.rest = E.portrait ? [0, 0.02, -1.65] : [2.2, 0.02, 0.15]; r.step.restRot = E.portrait ? [L, 0, L] : [L, 0, 0]; },
-      after: (ctx) => { loosen(ctx, 'rear'); loosen(ctx, 'pplug'); },
+      // the back lies on the mat on its own (not as part of the cabinet), so framing the cabinet stays centred on it
+      after: (ctx, E) => { ctx.root.attach(ctx.nodes.rear); loosen(ctx, 'rear'); loosen(ctx, 'pplug'); workLight(ctx, E, true); },
     },
     {
       t: 'pull', item: 'vplug', dir: [0, -0.16, -1], dist: 0.2, focus: ['cab'], zoom: { margin: 1.3 },
@@ -293,7 +329,7 @@ export default {
     { t: 'place', items: ['display'], slots: ['dispSlot'], focus: ['cab', 'display'], onSnap: () => sfx.drop() },
     { t: 'place', items: ['vplug'], slots: ['sockV'], focus: ['cab'], zoom: { margin: 1.3 }, onSnap: () => sfx.plug() },
     { t: 'place', items: ['pplug'], slots: ['sockP'], focus: ['cab'], zoom: { margin: 1.3 }, onSnap: () => sfx.plug() },
-    { t: 'place', items: ['rear'], slots: ['backSlot'], focus: ['cab', 'rear'], onSnap: () => sfx.close() },
+    { t: 'place', items: ['rear'], slots: ['backSlot'], focus: ['cab', 'rear'], onSnap: () => sfx.close(), after: (ctx, E) => workLight(ctx, E, false) },
     { t: 'flip', item: 'cab', axis: 'y', angle: Math.PI, lift: 0.3, focus: ['cab'] },
     {
       // switch on: the marquee lights and the game boots

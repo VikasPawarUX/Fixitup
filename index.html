@@ -13,6 +13,8 @@
 <style>
 @font-face { font-family: "Lilita One"; src: url("assets/font/LilitaOne-latin.woff2") format("woff2"); font-weight: 400; font-display: block; }   /* printed labels on the models */
 @font-face { font-family: "Kalam"; src: url("assets/font/Kalam-Bold-latin.woff2") format("woff2"); font-weight: 700; font-display: block; }
+/* the extra Latin letters some languages need (Turkish, Polish): the full Kalam Bold, only ever fetched when such a letter is drawn */
+@font-face { font-family: "Kalam"; src: url("assets/font/Kalam-Bold.ttf") format("truetype"); font-weight: 700; font-display: block; unicode-range: U+0100-024F, U+1E00-1EFF; }
 /* Fix It Up! — the interface is a handful of paper notes taped to the workbench: cream paper with torn-ish
    edges, a strip of masking tape, dark brown hand-drawn icons and a yellow marker stroke for emphasis. */
 :root {
@@ -79,13 +81,13 @@ button:focus-visible { outline: 2px dashed var(--ink); outline-offset: 4px; }
 #fixed { position: fixed; left: 50%; top: calc(16% + var(--sat)); z-index: 6; translate: -50% 0; pointer-events: none; }
 #fixed .note { padding: 10px 30px 18px 26px; rotate: -5deg; animation: noteIn .45s cubic-bezier(.2, 1.6, .4, 1); }
 #fixed b { position: relative; font-size: 46px; line-height: 1; }
-#fixed svg { position: absolute; left: 24px; bottom: 9px; width: 120px; height: 14px; }
+#fixed svg { position: absolute; left: 24px; bottom: 9px; width: calc(100% - 52px); min-width: 120px; height: 14px; }
 #fixed.out .note { transition: opacity .35s, transform .35s; opacity: 0; transform: translateY(-14px) rotate(-3deg); }
 
 /* ---------- on launch: a small note suggesting headphones, gone after a few seconds ---------- */
 #phones { position: fixed; left: 50%; top: calc(18px + var(--sat)); z-index: 6; translate: -50% 0; pointer-events: none; }
-#phones .note { padding: 8px 20px 10px 16px; rotate: -2deg; font-size: 20px; line-height: 1; white-space: nowrap; animation: noteIn .45s cubic-bezier(.2, 1.6, .4, 1); }
-#phones .note > span:not(.paper) { position: relative; display: inline-flex; align-items: center; gap: 10px; }
+#phones .note { padding: 8px 20px 10px 16px; rotate: -2deg; font-size: 20px; line-height: 1.1; white-space: nowrap; max-width: calc(100vw - 32px); animation: noteIn .45s cubic-bezier(.2, 1.6, .4, 1); }
+#phones .note > span:not(.paper) { position: relative; display: inline-flex; align-items: center; gap: 10px; white-space: normal; text-align: center; }
 #phones svg { width: 28px; height: 28px; flex: none; margin-top: -2px; }
 #phones.out .note { transition: opacity .4s, transform .4s; opacity: 0; transform: translateY(-12px) rotate(-1deg); }
 @media (max-width: 560px) { #phones .note { font-size: 18px; padding: 7px 16px 9px 14px; } }
@@ -113,6 +115,11 @@ body.phonesNote #hSet { opacity: 0; pointer-events: none; }
 .row svg { width: 30px; height: 30px; flex: none; }
 .row[aria-checked="false"] span { opacity: .55; text-decoration: line-through 2px; }
 .row:active svg { transform: scale(.9); }
+/* the language: the globe, then the language's own name, picked from the system list */
+.row.lang { position: relative; }
+.row.lang select { appearance: none; -webkit-appearance: none; flex: 1; min-width: 0; font: inherit; font-size: 19px; color: inherit; background: none; border: 0; border-bottom: 2px dashed rgba(74, 51, 36, .45); border-radius: 0; padding: 0 18px 2px 0; cursor: pointer; text-overflow: ellipsis; }
+.row.lang select:focus-visible { outline: 2px dashed var(--ink); outline-offset: 4px; }
+.row.lang .chev { position: absolute; right: 2px; top: 50%; width: 14px; height: 14px; translate: 0 -40%; pointer-events: none; }
 #setDone { pointer-events: auto; align-self: center; margin-top: 8px; padding: 6px 26px 10px; font-size: 24px; line-height: 1; rotate: 2deg; }
 #setDone > span:not(.paper) { position: relative; }
 #setDone:active { transform: translateY(2px) scale(.95); }
@@ -130,6 +137,7 @@ body.phonesNote #hSet { opacity: 0; pointer-events: none; }
     <symbol id="i-refix" viewBox="0 0 24 24"><path class="ink" d="M19 9.4 Q16.6 4.2 11.4 4.6 Q4.6 5.3 4.5 12.2 Q4.8 19.2 11.9 19.5 Q17.4 19.3 19.4 14.3"/><path class="ink" d="M19.8 4.2 L19.3 9.7 L13.9 9.3"/></symbol>
     <symbol id="i-box" viewBox="0 0 30 30"><path class="ink" d="M4.6 5.4 Q14 4.2 24.8 5 Q25.6 15 24.9 25.2 Q15 26 5.2 25.4 Q4.2 15.2 4.6 5.4Z"/><path class="tick" d="M7.4 15.6 L12.6 21.2 L27.4 3.8" fill="none" stroke="#3f9a45" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-phones" viewBox="0 0 24 24"><path class="ink" d="M4.2 15.4 L4.3 12.6 Q4.6 4.6 12.1 4.4 Q19.4 4.7 19.8 12.4 L19.8 15.4"/><path class="ink" d="M4.4 13.6 Q7.6 13.1 7.9 14.5 L8 18.6 Q7.7 20.2 5.6 19.8 Q4.3 19.5 4.3 18 Z"/><path class="ink" d="M19.6 13.6 Q16.4 13.1 16.1 14.5 L16 18.6 Q16.3 20.2 18.4 19.8 Q19.7 19.5 19.7 18 Z"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 30 30"><path class="ink" d="M15 4.4 Q25.6 4.6 25.7 15.2 Q25.4 25.6 14.8 25.6 Q4.4 25.3 4.4 14.9 Q4.7 4.6 15 4.4Z"/><path class="ink" d="M15.2 4.8 Q9.6 15 15 25.4 M15 4.8 Q20.5 15.2 14.9 25.3 M5 11.4 Q15 13.2 25.1 11.2 M5.1 18.6 Q15.2 17 25 18.8"/></symbol>
     <symbol id="i-under" viewBox="0 0 120 12" preserveAspectRatio="none"><path class="mark" stroke-width="5" d="M3 8.2 C 30 4.6, 70 7.4, 117 4"/></symbol>
   </defs>
 </svg>
@@ -145,28 +153,29 @@ body.phonesNote #hSet { opacity: 0; pointer-events: none; }
 
 <div id="home" class="layer hidden">
   <div class="corner r">
-    <button class="note nb" id="hSet" aria-label="Settings"><span class="paper b"></span><i class="tape t"></i><svg><use href="#i-gear"/></svg></button>
+    <button class="note nb" id="hSet" aria-label="Settings" data-i18n-aria="ui.settings"><span class="paper b"></span><i class="tape t"></i><svg><use href="#i-gear"/></svg></button>
   </div>
   <div id="accent" class="hidden" aria-hidden="true"><svg viewBox="0 0 38 38"><path class="mark" stroke-width="4.5" d="M7 22 L10 7"/><path class="mark" stroke-width="4.5" d="M14 27 L27 15"/><path class="mark" stroke-width="4.5" d="M18 34 L33 32"/></svg></div>
-  <button id="refix" class="note hidden"><span class="paper"></span><i class="tape tr"></i><span><svg><use href="#i-refix"/></svg>Refix</span></button>
+  <button id="refix" class="note hidden"><span class="paper"></span><i class="tape tr"></i><span><svg><use href="#i-refix"/></svg><span data-i18n="ui.refix">Refix</span></span></button>
 </div>
 
 <div id="hud" class="layer hidden">
-  <div class="corner r"><button class="note nb" id="bHome" aria-label="Home"><span class="paper b"></span><i class="tape t"></i><svg><use href="#i-home"/></svg></button></div>
+  <div class="corner r"><button class="note nb" id="bHome" aria-label="Home" data-i18n-aria="ui.home"><span class="paper b"></span><i class="tape t"></i><svg><use href="#i-home"/></svg></button></div>
 </div>
 
-<div id="phones" class="hidden" aria-live="polite"><div class="note"><span class="paper"></span><i class="tape t"></i><span>Best experienced with<svg role="img" aria-label="headphones"><use href="#i-phones"/></svg></span></div></div>
+<div id="phones" class="hidden" aria-live="polite"><div class="note"><span class="paper"></span><i class="tape t"></i><span><span data-i18n="ui.bestWith">Best experienced with</span><svg role="img" aria-label="headphones" data-i18n-aria="ui.headphones"><use href="#i-phones"/></svg></span></div></div>
 
-<div id="fixed" class="hidden" aria-live="polite"><div class="note"><span class="paper"></span><i class="tape t"></i><b>Fixed!</b><svg><use href="#i-under"/></svg></div></div>
+<div id="fixed" class="hidden" aria-live="polite"><div class="note"><span class="paper"></span><i class="tape t"></i><b data-i18n="ui.fixed">Fixed!</b><svg><use href="#i-under"/></svg></div></div>
 
 <div id="hand" class="hidden" aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M19 27V10.5a3 3 0 0 1 6 0V24l1-.4V19a3 3 0 0 1 6 0v5l.8-.2A3 3 0 0 1 36 26.6v6.9C36 39.4 31.6 44 25.6 44h-1.8c-3.3 0-6.3-1.7-8-4.5l-5.2-8.4a2.8 2.8 0 0 1 4.5-3.3z"/></svg></div>
 
 <div id="settings" class="hidden">
   <div class="note sheet"><span class="paper b"></span><i class="tape tl"></i><i class="tape tr"></i>
-    <h2>Settings<svg><use href="#i-under"/></svg></h2>
-    <button class="row" id="sMusic" role="switch" aria-checked="true"><svg><use href="#i-box"/></svg><span>Music</span></button>
-    <button class="row" id="sSfx" role="switch" aria-checked="true"><svg><use href="#i-box"/></svg><span>Sounds</span></button>
-    <button class="note" id="setDone"><span class="paper"></span><span>Done</span></button>
+    <h2><span data-i18n="ui.settings">Settings</span><svg><use href="#i-under"/></svg></h2>
+    <button class="row" id="sMusic" role="switch" aria-checked="true"><svg><use href="#i-box"/></svg><span data-i18n="ui.music">Music</span></button>
+    <button class="row" id="sSfx" role="switch" aria-checked="true"><svg><use href="#i-box"/></svg><span data-i18n="ui.sounds">Sounds</span></button>
+    <label class="row lang"><svg aria-hidden="true"><use href="#i-globe"/></svg><select id="sLang" aria-label="Language" data-i18n-aria="ui.language"></select><svg class="chev" viewBox="0 0 14 14" aria-hidden="true"><path class="ink" d="M2.5 5 L7 9.6 L11.6 4.8"/></svg></label>
+    <button class="note" id="setDone"><span class="paper"></span><span data-i18n="ui.done">Done</span></button>
   </div>
 </div>
 <script type="module" src="src/main.js"></script>

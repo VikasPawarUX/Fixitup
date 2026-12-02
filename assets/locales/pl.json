@@ -1,0 +1,71 @@
+{
+  "ui": {
+    "settings": "Ustawienia",
+    "music": "Muzyka",
+    "sounds": "Dźwięki",
+    "language": "Język",
+    "done": "Gotowe",
+    "refix": "Jeszcze raz",
+    "fixed": "Naprawione!",
+    "bestWith": "Najlepiej brzmi w:",
+    "headphones": "słuchawkach",
+    "home": "Start"
+  },
+  "objects": {
+    "console": {
+      "name": "Konsola kieszonkowa",
+      "note": "Pamiętasz, jak dwie baterie AA oznaczały godziny przygód?"
+    },
+    "cassette": {
+      "name": "Magnetofon",
+      "note": "Kiedy zrobienie playlisty oznaczało nagranie ulubionych piosenek na kasetę."
+    },
+    "rc": {
+      "name": "Zdalnie sterowane auto",
+      "note": "Każdy podjazd był torem wyścigowym."
+    },
+    "camera": {
+      "name": "Aparat natychmiastowy",
+      "note": "Kiedy każde zdjęcie było małą niespodzianką."
+    },
+    "record": {
+      "name": "Gramofon",
+      "note": "Ciche trzaski przed muzyką sprawiały, że wszystko było wyjątkowe."
+    },
+    "radio": {
+      "name": "Radio retro",
+      "note": "Szukanie ulubionej stacji było częścią zabawy."
+    },
+    "clock": {
+      "name": "Budzik",
+      "note": "Zanim pojawiły się smartfony, poranki zaczynały się od mechanicznego dzwonka."
+    },
+    "musicbox": {
+      "name": "Pozytywka",
+      "note": "Malutka melodia, która potrafi przywołać tysiąc wspomnień."
+    },
+    "phone": {
+      "name": "Stary telefon",
+      "note": "Kiedy dzwoniąc do przyjaciela, trzeba było pamiętać jego numer."
+    },
+    "arcade": {
+      "name": "Automat do gier",
+      "note": "Jeszcze jedna moneta. Jeszcze jedna szansa na rekord."
+    },
+    "letter": {
+      "name": "Dla Ciebie",
+      "note": "Mała koperta zostawiona na stole warsztatowym dla osoby, która wszystko naprawiła."
+    }
+  },
+  "letter": {
+    "envelope": "Dla Ciebie",
+    "greet": "Cześć, Złota Rączko,",
+    "paras": [
+      "Zajmuję się projektowaniem UX w Singapurze i uwielbiam naprawiać różne rzeczy.",
+      "Ta mała gra powstała, żeby uczcić radość z naprawiania starych skarbów i przywracania do życia zapomnianych wspomnień.",
+      "Dziękuję za chwilę spędzoną w moim warsztacie."
+    ],
+    "close": "Naprawiaj dalej!",
+    "sign": "— Vikas"
+  }
+}

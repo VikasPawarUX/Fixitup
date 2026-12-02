@@ -1,0 +1,71 @@
+{
+  "ui": {
+    "settings": "Configurações",
+    "music": "Música",
+    "sounds": "Sons",
+    "language": "Idioma",
+    "done": "Pronto",
+    "refix": "De novo",
+    "fixed": "Consertado!",
+    "bestWith": "Melhor com",
+    "headphones": "fones de ouvido",
+    "home": "Início"
+  },
+  "objects": {
+    "console": {
+      "name": "Console portátil",
+      "note": "Lembra quando duas pilhas AA garantiam horas de aventura?"
+    },
+    "cassette": {
+      "name": "Toca-fitas",
+      "note": "Quando fazer uma playlist era gravar suas músicas favoritas numa fita."
+    },
+    "rc": {
+      "name": "Carrinho de controle remoto",
+      "note": "Toda calçada virava uma pista de corrida."
+    },
+    "camera": {
+      "name": "Câmera instantânea",
+      "note": "Quando cada foto era uma pequena surpresa."
+    },
+    "record": {
+      "name": "Toca-discos",
+      "note": "Um chiadinho antes da música deixava tudo mais especial."
+    },
+    "radio": {
+      "name": "Rádio retrô",
+      "note": "Achar sua estação favorita fazia parte da diversão."
+    },
+    "clock": {
+      "name": "Despertador",
+      "note": "Antes dos smartphones, as manhãs começavam com um toque mecânico."
+    },
+    "musicbox": {
+      "name": "Caixinha de música",
+      "note": "Uma melodia pequenina capaz de trazer mil lembranças."
+    },
+    "phone": {
+      "name": "Telefone antigo",
+      "note": "Quando ligar para um amigo significava saber o número de cor."
+    },
+    "arcade": {
+      "name": "Fliperama",
+      "note": "Mais uma ficha. Mais uma chance de bater o recorde."
+    },
+    "letter": {
+      "name": "Para você",
+      "note": "Um envelopinho deixado na bancada, para quem consertou tudo."
+    }
+  },
+  "letter": {
+    "envelope": "Para você",
+    "greet": "Oi, você que conserta tudo,",
+    "paras": [
+      "Trabalho com design de UX em Singapura e adoro consertar coisas.",
+      "Criei este joguinho para celebrar a alegria de consertar velhos tesouros e trazer memórias esquecidas de volta à vida.",
+      "Valeu por passar um pouquinho do seu tempo na minha oficina."
+    ],
+    "close": "Continue consertando!",
+    "sign": "— Vikas"
+  }
+}

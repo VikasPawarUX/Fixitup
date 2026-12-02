@@ -3,6 +3,7 @@
 // 3D model (its outline edges, with the hidden ones removed), then inked in warm ivory with a slightly unsteady pen.
 // Each level supplies its words as `memory: { name, note }`; anything new on the bench gets a page for free.
 import { THREE } from './kit.js';
+import { t, lang } from './i18n.js';
 
 const INK = '#f1e7cf';
 const FONT = (w, px) => `${w} ${px}px Kalam, "Bradley Hand", cursive`;
@@ -182,6 +183,21 @@ function words(x, memory, at, y, width, align, size, rnd) {
   x.restore();
 }
 
+// the largest size (up to the one asked for) at which the name fits the width and the note the page below it:
+// some languages say the same thing in a good many more letters
+function fit(x, memory, y, width, size, bottom) {
+  for (let s = size; s > size * 0.55; s *= 0.94) {
+    const ns = s * 1.45, fs = s * 1.08;
+    x.font = FONT(700, ns);
+    if (x.measureText(memory.name).width + ns * 0.38 * 2.1 + s * 0.9 > width) continue;
+    x.font = FONT(700, fs);
+    let n = 1, line = '';
+    for (const w of memory.note.split(/\s+/)) { const tt = line ? line + ' ' + w : w; if (line && x.measureText(tt).width > width) { n++; line = w; } else line = tt; }
+    if (y + ns * 0.4 + fs * 1.15 + (n - 1) * fs * 1.2 + fs * 0.45 <= bottom) return s;
+  }
+  return size * 0.55;
+}
+
 // one page of the journal, the sketch left of the words: 'wide' for the right half of a wide screen's mat, 'tall'
 // a compact one for the strip of mat under the name on a phone
 export const PAGE = { wide: { W: 1500, H: 540, w: 4.6 }, tall: { W: 1300, H: 720, w: 3.45 } };
@@ -193,10 +209,10 @@ function page(lines, memory, form) {
   const rnd = () => ((k = (k * 16807) % 2147483647) / 2147483647);
   if (form === 'wide') {
     if (lines) sketch(x, lines, 40, 30, 720, H - 100, rnd);
-    words(x, memory, 800, 175, W - 830, 'left', 52, rnd);
+    words(x, memory, 800, 175, W - 830, 'left', fit(x, memory, 175, W - 830, 52, H - 16), rnd);
   } else {
-    if (lines) sketch(x, lines, 30, 60, 500, H - 140, rnd);
-    words(x, memory, 560, 190, W - 590, 'left', 66, rnd);
+    if (lines) sketch(x, lines, 0, 40, 400, H - 200, rnd);         // a smaller sketch tucked to the left
+    words(x, memory, 430, 150, W - 450, 'left', fit(x, memory, 150, W - 450, 60, H - 16), rnd);           // so the note runs wider, in fewer lines
   }
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
@@ -218,10 +234,11 @@ export function makeJournal(E, mat) {
   let shown = null, form = 'wide', fade = 0, busy = false;
 
   const pageFor = (level, root, f) => {
-    const key = level.id + ':' + f;
+    const key = level.id + ':' + f + ':' + lang();
     if (!pages.has(key)) {
       if (!traces.has(level.id)) traces.set(level.id, trace(E, root));
-      pages.set(key, page(traces.get(level.id), level.memory, f));
+      const k = `objects.${level.id}.`, memory = { name: t(k + 'name', level.memory.name), note: t(k + 'note', level.memory.note) };
+      pages.set(key, page(traces.get(level.id), memory, f));
     }
     return pages.get(key);
   };
@@ -242,6 +259,8 @@ export function makeJournal(E, mat) {
       if (id) await tween(1, 0.35);
       busy = false;
     },
+    // the language changed: the pages are written afresh (the sketches stay) and the one in view is swapped at once
+    relang(st) { for (const p of pages.values()) p.dispose(); pages.clear(); if (shown && st?.level.id === shown) apply(st); },
     setForm(f, st) { if (f === form) return; form = f; m.geometry = geos[f]; if (shown && st?.level.id === shown) apply(st); },
     // opacity follows the title (so it leaves with it for a repair) times its own fade
     sync(titleOpacity, titleVisible) { m.material.opacity = titleOpacity * fade * 0.92; m.visible = titleVisible && m.material.opacity > 0.003 && !!m.material.map; },

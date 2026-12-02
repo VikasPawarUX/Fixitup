@@ -8,9 +8,11 @@ import { audio } from './audio.js';
 import { sfx } from './sfx.js';
 import { poki } from './poki.js';
 import { LEVELS } from './levels/index.js';
-import { buildWorkshop, layoutDecor, writeTitle } from './workshop.js';
+import { buildWorkshop, layoutDecor, writeTitle, CARD_W } from './workshop.js';
 import { decalTexture } from './materials.js';
 import { makeJournal } from './journal.js';
+import { LANGS, detect, setLang } from './i18n.js';
+import { relang as relangLetter } from './levels/letter.js';
 
 performance.mark('fx:main');
 const $ = id => document.getElementById(id);
@@ -51,6 +53,10 @@ const rank = id => { const k = ORDER.indexOf(id); return k < 0 ? ORDER.length + 
   store();
 })();
 function admit(id) { if (!save.arrived.includes(id)) save.arrived.push(id); }
+// the ending: once every object on the journey is repaired, an envelope comes to the end of the bench
+const ENDING = 'letter';
+const allFixed = () => ORDER.every(id => save.fixed[id]);
+if (known(ENDING) && allFixed() && !save.arrived.includes(ENDING)) { admit(ENDING); store(); }
 // testing: ?debug&level=N brings that object onto the bench first if it has not arrived yet
 if (qs.has('debug') && qs.has('level')) { const id = LEVELS[(+qs.get('level') || 1) - 1]?.id; if (id && !save.arrived.includes(id)) { admit(id); store(); } }
 // every object has its place on the bench from the start: the ones that have not arrived yet wait there faded
@@ -71,7 +77,7 @@ let runner = null;
 let active = -1;                 // the level on the mat
 const stations = [];             // one per level, resting at its spot on the table
 const station = () => stations[active];
-if (qs.has('debug')) window.dbg = { E, get BENCH() { return BENCH; }, navFocus: s => navFocus(s), get nav() { return nav; }, get trail() { return trail; }, get station() { return station(); }, get runner() { return runner; }, stations, select: i => select(i), sp(name) { const o = station().ctx.nodes[name]; const p = E.toScreen(E.bounds([o]).getCenter(V())); return [Math.round(p.x), Math.round(p.y)]; } };
+if (qs.has('debug')) window.dbg = { E, get BENCH() { return BENCH; }, navFocus: s => navFocus(s), get nav() { return nav; }, get trail() { return trail; }, get station() { return station(); }, get runner() { return runner; }, stations, select: i => select(i), async arriveEnding() { for (const id of ORDER) save.fixed[id] = true; store(); showHome(); await arriveEnding(); showHome({ guide: true }); }, sp(name) { const o = station().ctx.nodes[name]; const p = E.toScreen(E.bounds([o]).getCenter(V())); return [Math.round(p.x), Math.round(p.y)]; } };
 
 // ---------- the bench: one long table, the objects set down along it in journey order ----------
 const Y = V(0, 1, 0);
@@ -130,40 +136,73 @@ function buildStation(i, fixed, locked = false) {
   const up = dt => { if (locked || (nav.on && Math.abs(group.position.x - nav.x) > nav.reach + 3)) return; ctx.update?.(dt); };
   E.updaters.add(up);
   const st = (stations[i] = { i, level, ctx, group, fixed, up, locked });
-  if (fixed) addTick(st);
-  if (locked) fade(st, LOCKED);
+  if ((fixed || locked) && !level.ending) addTick(st);   // a tick once repaired, a padlock while it waits
+  if (locked) fade(st, 1);
   return st;
 }
-// a waiting object is see-through and casts no shadow; its own copies of the materials carry the opacity
-const LOCKED = 0.32;
-function fade(st, k) {
+// a waiting object stands solid but dusty and faded, like something long in storage: its own copies of the
+// materials wash every colour (printed labels and screens too) out towards a warm dusty grey. `fade(st, d)` sets
+// how dusty: 1 waiting, 0 its own colours again (it is animated from 1 to 0 as the object arrives)
+const DUSTY = `
+uniform float uDust;
+vec3 dusty(vec3 c) {
+  float l = dot(c, vec3(0.299, 0.587, 0.114));
+  vec3 g = vec3(l) * vec3(1.03, 0.98, 0.9);                 // a warm grey, not a cold one
+  g = mix(g, vec3(0.66, 0.6, 0.52), 0.22);                   // a film of dust: lifted shadows, less contrast
+  return mix(c, g, uDust * 0.88);
+}
+`;
+function fade(st, d) {
   st.fadeMats ??= new Map();
   st.group.traverse(o => {
-    if (!o.isMesh || o.userData.tick) return;
-    if (!o.userData.base) { o.userData.base = o.material; o.userData.baseOpacity = o.material.opacity; o.userData.baseShadow = o.castShadow; }
+    if (!o.isMesh || o.userData.tick || Array.isArray(o.material)) return;
+    o.userData.base ??= o.material;
     const src = o.userData.base;
     let m = st.fadeMats.get(src);
-    if (!m) { m = src.clone(); m.transparent = true; st.fadeMats.set(src, m); }
-    m.opacity = o.userData.baseOpacity * k;
-    o.material = k >= 1 ? src : m;
-    o.castShadow = k >= 1 && o.userData.baseShadow;
+    if (!m) {
+      m = src.clone();
+      const u = m.userData.dust = { value: 1 }, prev = src.onBeforeCompile;
+      m.onBeforeCompile = (sh, r) => {
+        prev?.call(m, sh, r);
+        sh.uniforms.uDust = u;
+        sh.fragmentShader = DUSTY + sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.rgb = dusty(gl_FragColor.rgb);');
+      };
+      m.customProgramCacheKey = () => `${src.customProgramCacheKey?.() ?? ''}|dusty`;
+      st.fadeMats.set(src, m);
+    }
+    m.userData.dust.value = d;
+    o.material = d > 0 ? m : src;
   });
 }
 
 // ---------- the repaired mark: a little taped paper note with a green tick, lying on the table ----------
-let tickTex = null;
-function tickTexture() {
-  if (tickTex) return tickTex;
-  return (tickTex = decalTexture(256, 256, (x, w, h) => {
+// the sticky notes beside objects on the bench: a green tick on a repaired one, a padlock on one still waiting
+const noteTex = {};
+function tickTexture(kind = 'tick') {
+  if (noteTex[kind]) return noteTex[kind];
+  return (noteTex[kind] = decalTexture(256, 256, (x, w, h) => {
     const paper = [[34, 52], [118, 44], [204, 50], [212, 128], [206, 214], [126, 220], [40, 212], [44, 132]];
     const path = (dx = 0, dy = 0) => { x.beginPath(); paper.forEach(([a, b], k) => (k ? x.lineTo : x.moveTo).call(x, a + dx, b + dy)); x.closePath(); };
     // a soft shadow on the wood, then the paper
     x.save(); x.filter = 'blur(7px)'; x.fillStyle = 'rgba(60,28,8,.42)'; path(5, 9); x.fill(); x.restore();
     const g = x.createLinearGradient(0, 40, 0, 220); g.addColorStop(0, '#fbf4e4'); g.addColorStop(1, '#efe2c4');
     x.fillStyle = g; path(); x.fill();
-    // the green hand-drawn tick
-    x.strokeStyle = '#3f9a45'; x.lineWidth = 19; x.lineCap = 'round'; x.lineJoin = 'round';
-    x.beginPath(); x.moveTo(74, 132); x.quadraticCurveTo(92, 150, 106, 172); x.quadraticCurveTo(140, 108, 186, 70); x.stroke();
+    x.lineCap = 'round'; x.lineJoin = 'round';
+    if (kind === 'lock') {
+      // a hand-drawn padlock in warm brown ink: the shackle, the body with a slight wobble, and the keyhole
+      const INK = '#7a4b26';
+      x.strokeStyle = INK; x.lineWidth = 15;
+      x.beginPath(); x.moveTo(94, 124); x.lineTo(94, 102); x.bezierCurveTo(94, 64, 160, 62, 161, 101); x.lineTo(162, 124); x.stroke();
+      x.fillStyle = INK;
+      x.beginPath(); x.moveTo(72, 126); x.quadraticCurveTo(128, 120, 184, 125); x.quadraticCurveTo(188, 160, 183, 196); x.quadraticCurveTo(128, 202, 73, 195); x.quadraticCurveTo(68, 160, 72, 126); x.fill();
+      x.fillStyle = '#f6edd8';
+      x.beginPath(); x.arc(128, 152, 11, 0, Math.PI * 2); x.fill();
+      x.beginPath(); x.moveTo(122, 156); x.lineTo(134, 156); x.lineTo(131, 178); x.lineTo(125, 178); x.closePath(); x.fill();
+    } else {
+      // the green hand-drawn tick
+      x.strokeStyle = '#3f9a45'; x.lineWidth = 19;
+      x.beginPath(); x.moveTo(74, 132); x.quadraticCurveTo(92, 150, 106, 172); x.quadraticCurveTo(140, 108, 186, 70); x.stroke();
+    }
     // a strip of masking tape across the top
     x.save(); x.translate(122, 50); x.rotate(-0.06);
     x.fillStyle = 'rgba(222,200,148,.92)'; x.beginPath();
@@ -172,16 +211,16 @@ function tickTexture() {
   }));
 }
 function addTick(st, pop = false) {
-  const { ctx, group } = st;
+  const { ctx, group } = st, kind = st.locked ? 'lock' : 'tick';
   // beside the object's right side, on the side away from the path that leaves it for the next object
   group.updateWorldMatrix(true, true);
   const b = E.bounds([ctx.root]);
   const B = benchOf(), here = spotOf(st.level.id), nextZ = B.rows[(here.k + 1) % B.rows.length];
   const toFront = nextZ > here.z;
   const at = V(b.max.x + 0.5, 0, toFront ? b.min.z + 0.45 : b.max.z - 0.45);
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: tickTexture(), transparent: true, roughness: 0.9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: tickTexture(kind), transparent: true, roughness: 0.9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
   m.position.copy(group.worldToLocal(at)).setY(0.02);
-  m.rotation.y = (toFront ? 0.18 : -0.12) - 0.04;
+  m.rotation.y = (toFront ? 0.18 : -0.12) - 0.04 + (kind === 'lock' ? 0.1 : 0);
   m.userData.fx = true; m.userData.noBounds = true; m.userData.tick = true; m.raycast = () => {};
   m.renderOrder = 1;
   group.add(m);
@@ -193,7 +232,7 @@ function dropStation(s) {
   E.updaters.delete(s.up);
   s.ctx.dispose?.();
   E.scene.remove(s.group);
-  s.group.traverse(o => { if (o.isMesh) { o.geometry?.dispose(); if (o.userData.fx && o.material?.map) { if (o.material.map !== tickTex) o.material.map.dispose(); o.material.dispose(); } } });
+  s.group.traverse(o => { if (o.isMesh) { o.geometry?.dispose(); if (o.userData.fx && o.material?.map) { if (!Object.values(noteTex).includes(o.material.map)) o.material.map.dispose(); o.material.dispose(); } } });
   s.fadeMats?.forEach(m => m.dispose());
 }
 function rebuild(i, fixed) { dropStation(stations[i]); return buildStation(i, fixed); }
@@ -264,10 +303,10 @@ function layoutJournal() {
   if (!journal || !t) return;
   if (mode === 'home' && !E.portrait) {
     const hw = Math.max(E.w / 2 - 16, 100) / Math.max(E.view.ppu, 1);       // half the view's width on the mat
-    const tw = Math.min(5.6, hw * 0.9), jw = Math.min(4.6, hw * 0.92);
-    t.scale.setScalar(tw / 5.6); t.position.set(-hw * 0.5, 0.0195, -2.35);
+    const tw = Math.min(CARD_W, hw * 0.8), jw = Math.min(4.6, hw * 0.92);
+    t.scale.setScalar(tw / CARD_W); t.position.set(-hw * 0.5, 0.0195, -2.45);
     journal.mesh.scale.setScalar(jw / 4.6); journal.mesh.position.set(hw * 0.5, 0.0195, -2.35);
-  } else if (E.portrait) journal.mesh.scale.setScalar(1), journal.mesh.position.set(0, 0.0195, -1.22);
+  } else if (E.portrait) journal.mesh.scale.setScalar(1), journal.mesh.position.set(0, 0.0195, -1.36);
   journal.sync(t.material.opacity, t.visible);
 }
 E.updaters.add(() => { journal?.setForm(E.portrait ? 'tall' : 'wide', selectedStation()); });
@@ -319,8 +358,8 @@ function showHome({ snap = false, guide = false } = {}) {
   $('hud').classList.add('hidden');
   $('home').classList.remove('hidden');
   hideRefix();
-  for (const i of arrivedLevels()) { const l = LEVELS[i]; if (!stations[i] || stations[i].locked || stations[i].fixed !== isFixed(l)) rebuild(i, isFixed(l)); }
-  for (const i of lockedLevels()) if (!stations[i]) buildStation(i, false, true);
+  for (const i of arrivedLevels()) { const l = LEVELS[i]; if (later?.has(i)) continue; if (!stations[i] || stations[i].locked || stations[i].fixed !== isFixed(l)) rebuild(i, isFixed(l)); }
+  for (const i of lockedLevels()) if (!stations[i] && !later?.has(i)) buildStation(i, false, true);
   for (const st of stations) if (st) st.group.visible = true;
   // until the player has tapped something, the recommended next object is the selected one
   const n = nextUp(), ids = arrivedLevels();
@@ -430,6 +469,7 @@ function buildTrail() {
   // the numbers: by each object's front-left corner, where the object never hides them and the route coming in
   // (which arrives level with the object's middle) passes above
   fp.forEach((f, k) => {
+    if (list[k].level.ending) return;          // the envelope is not a repair: no number
     const m = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.56).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: numberTexture(rank(list[k].level.id) + 1), transparent: true, opacity: list[k].locked ? 0.45 : 1, roughness: 0.9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
     m.position.set(f.b.min.x - 0.28, 0.012, Math.min(f.b.max.z - 0.1, -4.05));   // never on the mat
     m.rotation.y = (k % 2 ? 0.08 : -0.1);
@@ -488,18 +528,20 @@ function clearHomeHint() {
   clearTimeout(hintTimer);
   hand.show(null);
 }
-function scheduleHomeHint() {
+function scheduleHomeHint(delay = null) {
   clearHomeHint();
-  const i = nextUp();
-  if (i == null) return;
+  // the hand taps the selected object (the recommended next one until the player picks another), saying "tap to start"
+  const target = () => { const sel = selectedStation(); return sel && !sel.locked ? sel : stations[nextUp()] ?? null; };
+  if (!target()) return;
   const first = !Object.keys(save.fixed).length;
   hintTimer = setTimeout(() => {
-    if (mode !== 'home' || nav.drag || nav.v || nav.target != null) return;
-    const st = stations[i]; if (!st) return;
+    if (mode !== 'home') return;
+    if (nav.drag || nav.v || nav.target != null) { scheduleHomeHint(400); return; }   // wait for the bench to settle
+    const st = target(); if (!st) return;
     const r = screenBox(st.ctx.nodes.main);
-    if (r.x1 < 0 || r.x0 > E.w) return;                // not while it is out of view
-    hand.show({ kind: 'tap', from: () => { const r = screenBox(stations[i]?.ctx.nodes.main ?? st.ctx.nodes.main); return { x: (r.x0 + r.x1) / 2 + (r.x1 - r.x0) * 0.12, y: r.y0 + (r.y1 - r.y0) * 0.68 }; } });
-  }, first ? 900 : 6000);
+    if (r.x1 < 0 || r.x0 > E.w) { scheduleHomeHint(1000); return; }                   // not while it is out of view
+    hand.show({ kind: 'tap', from: () => { const r = screenBox(st.ctx.nodes.main); return { x: (r.x0 + r.x1) / 2 + (r.x1 - r.x0) * 0.12, y: r.y0 + (r.y1 - r.y0) * 0.68 }; } });
+  }, delay ?? (first ? 900 : 1600));
 }
 
 function stationAt(p) {
@@ -544,6 +586,7 @@ function homeHandler() {
       if (was.coasting || performance.now() - was.t0 > 700) { scheduleHomeHint(); return; }   // a tap that stops the bench only stops it
       const s = stationAt(p);
       if (!s) { hideRefix(); scheduleHomeHint(); return; }
+      if (s.level.ending) { audio.selectObject?.(); select(s.i); return; }     // the envelope always opens to its letter
       if (!s.fixed) { audio.enterBuild?.(); select(s.i); return; }
       // a repaired object shows off what it does, and offers a refix
       audio.selectObject?.();
@@ -568,8 +611,14 @@ function showRefix(s) {
   refixFor = s;
   const el = $('refix');
   const b = E.bounds([s.ctx.nodes.main]), top = E.toScreen(V((b.min.x + b.max.x) / 2, b.max.y, b.min.z));
-  el.style.left = `${Math.round(top.x)}px`; el.style.top = `${Math.round(top.y - 14)}px`;
   el.classList.remove('hidden');
+  // it sits just above the object's top, but always fully on screen: a tall object near the top edge (the arcade
+  // cabinet) gets it overlapping its top instead of pushed off the screen
+  const w = el.offsetWidth, h = el.offsetHeight, pad = 10;
+  const sat = safe().t;
+  const x = Math.min(Math.max(top.x, w / 2 + pad), innerWidth - w / 2 - pad);
+  const y = Math.min(Math.max(top.y - 14, sat + h + pad), innerHeight - pad);
+  el.style.left = `${Math.round(x)}px`; el.style.top = `${Math.round(y)}px`;
   clearTimeout(refixTimer); refixTimer = setTimeout(hideRefix, 3500);
 }
 function hideRefix() { refixFor = null; $('refix').classList.add('hidden'); }
@@ -577,6 +626,7 @@ function hideRefix() { refixFor = null; $('refix').classList.add('hidden'); }
 // ---------- select: the object moves onto the mat and the repair begins ----------
 async function select(i) {
   if (mode !== 'home') return;
+  if (!stations[i]) { later?.delete(i); buildStation(i, isFixed(LEVELS[i]), !arrivedLevels().includes(i)); }
   pick(stations[i]);
   mode = 'moving';
   E.handler = null;
@@ -589,7 +639,7 @@ async function select(i) {
   blendMat(0, 0.75);
   const level = LEVELS[i];
   playX = stations[i].group.position.x;      // it comes straight forward: no sideways trip along the bench
-  const s = stations[i].fixed ? rebuild(i, false) : stations[i];
+  const s = stations[i].fixed && !level.ending ? rebuild(i, false) : stations[i];
   active = i;
   const { ctx } = s;
   ctx.viewNow = viewFor(level.view);
@@ -614,18 +664,21 @@ function startRepair() {
   level.arrangePlay?.(ctx, E);
   // tools and spare parts slide in from the edges of the mat
   const names = level.tools(E, ctx);
+  const lay = portrait => level.layout(portrait, ctx);
   for (const [k, o] of Object.entries(ctx.nodes)) if (o?.isObject3D && !o.name) o.name = k;
   ctx.root.traverse(o => { if (o.isMesh && o.userData.solid) { o.castShadow = true; o.receiveShadow = true; } });
   const place = snap => {
-    const lay = level.layout(E.portrait);
-    for (const [k, v] of Object.entries(lay)) {
+    for (const [k, v] of Object.entries(lay(E.portrait))) {
       const [x, y, z, ry = 0, rx = 0, rz = 0] = v;
       ctx.home[k] = { pos: V(x, y, z), quat: new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)) };
       const o = ctx.nodes[k];
       if (!o || o.userData.done) continue;
       // frame tools by their resting spot, so a tool being carried or sliding in never pulls the camera
       o.userData.frameBox = null;
+      const q0 = o.parent === ctx.root ? o.quaternion.clone() : null;   // measured lying as it rests at home
+      if (q0) { o.quaternion.copy(ctx.home[k].quat); o.updateMatrixWorld(true); }
       const b = E.bounds([o]).clone();
+      if (q0) { o.quaternion.copy(q0); o.updateMatrixWorld(true); }
       const at = ctx.root.localToWorld(ctx.home[k].pos.clone()), now = o.getWorldPosition(V());
       o.userData.frameBox = b.translate(at.sub(now));
       if (o.userData.busy || o.parent !== ctx.root) continue;
@@ -636,27 +689,35 @@ function startRepair() {
   place(true);
   names.forEach((k, i) => {
     const o = ctx.nodes[k], to = o.position.clone();
-    const sx = level.layout(E.portrait)[k]?.[0] ?? to.x;
+    const sx = lay(E.portrait)[k]?.[0] ?? to.x;
     o.position.add(V((sx < 0 ? -1 : 1) * (E.portrait ? 4 : 5), 0, E.portrait ? 2 : 0));
     o.userData.busy = true;
     E.wait(0.05 * i).then(() => E.move(o, { pos: to, dur: 0.5, ez: ease.out })).then(() => { o.userData.busy = false; });
   });
-  E.onResize = () => { if (mode === 'play') { layoutDecor(workshop, E.portrait, { x0: playX, x1: playX }); setView(); E.setPad(playPad()); place(false); runner?.refocus(); } };
+  E.onResize = () => {
+    if (mode !== 'play') return;
+    layoutDecor(workshop, E.portrait, { x0: playX, x1: playX }); setView(); E.setPad(playPad());
+    if (ctx.reading) { ctx.reframe?.(E); return; }      // the letter is out: lay it out for the new shape
+    place(false); runner?.refocus();
+  };
   E.setPad(playPad());
   runner?.stop();
-  runner = new Repair(E, level, ctx, {
+  // an envelope opened before simply brings its letter out again
+  const play = level.ending && isFixed(level) && level.reread ? { ...level, steps: level.reread } : level;
+  runner = new Repair(E, play, ctx, {
     firstRun: !Object.keys(save.fixed).length,
     hint: spec => hand.show(spec),
     done: () => finish(),
   });
   E.celebrateTarget = null;
   poki.start();
-  sfx.step();
+  if (!level.ending) sfx.step();
   runner.run();
 }
 
 async function finish() {
   const s = station(), { level, ctx } = s;
+  if (level.ending) return letterRead(level);
   mode = 'celebrate';
   poki.stop();
   E.handler = null;
@@ -667,7 +728,7 @@ async function finish() {
   const main = (ctx.focus ?? []).map(k => ctx.nodes[k]);
   E.celebrateTarget = ctx.nodes.main;
   // the tools clear away, the repaired object hops and turns once
-  const tools = Object.keys(level.layout(E.portrait)).map(k => ctx.nodes[k]).filter(Boolean);
+  const tools = Object.keys(level.layout(E.portrait, ctx)).map(k => ctx.nodes[k]).filter(Boolean);
   for (const o of tools) {
     if (o.parent !== ctx.root || o.userData.done) continue;
     E.move(o, { pos: o.position.clone().add(V(o.position.x < 0 ? -6 : 6, 0, E.portrait ? 3 : 0)), dur: 0.5, ez: ease.in }).then(() => { o.visible = false; });
@@ -704,8 +765,10 @@ async function finish() {
   E.squash(fresh.ctx.nodes.main, 0.05);
   E.sparks(E.bounds([fresh.ctx.nodes.main]).getCenter(V()).add(V(0, 0.4, 0)), 0.5, 8);
   buildTrail(); showTrail(true);
-  // a first repair brings the next broken object to the end of the bench (refixing never does)
+  // a first repair brings the next broken object to the end of the bench (refixing never does), and the last
+  // one brings the envelope
   if (first) await arriveNext();
+  if (first) await arriveEnding();
   // then the highlight moves on and the view glides to the next unfinished object (it waits to be tapped)
   showHome({ guide: true });
 }
@@ -722,13 +785,51 @@ async function arriveNext() {
   nav.target = to.pos.x;
   await E.wait(0.9);
   let st = stations[i];
-  if (st?.locked) await E.tween(0.6, t => fade(st, LOCKED + (1 - LOCKED) * t), ease.inOut);
+  // the colour comes back into it as the padlock note shrinks away
+  if (st?.locked) await Promise.all([E.tween(0.8, t => fade(st, 1 - t), ease.inOut), st.tick && E.tween(0.35, t => st.tick.scale.setScalar(Math.max(0.01, 1 - t * t)))]);
   st = rebuild(i, false);
   sfx.drop(); E.squash(st.ctx.nodes.main, 0.08);
   E.ripple(to.pos.clone().add(V(0, 0.05, 0)), 1.1);
   E.sparks(E.bounds([st.ctx.nodes.main]).getCenter(V()).add(V(0, 0.4, 0)), 0.5, 6);
   buildTrail(); showTrail(true);
   await E.wait(0.4);
+}
+
+// the letter lies open on the mat: nothing more to do, no score and no celebration. It stays as long as the player
+// likes; the home button takes them back to the bench, where the envelope stays to be opened again
+function letterRead(level) {
+  runner = null;
+  poki.stop();
+  if (!save.fixed[level.id]) { save.fixed[level.id] = true; store(); }
+  E.handler = null;
+}
+
+// every object repaired: the envelope drifts down onto the end of the bench, the route reaches it and the view
+// glides over to it (the highlight then rests on it, waiting to be tapped)
+async function arriveEnding() {
+  if (!known(ENDING) || save.arrived.includes(ENDING) || !allFixed()) return;
+  admit(ENDING);
+  store();
+  const i = byId(ENDING), to = placeOf(i);
+  await E.wait(0.5);
+  nav.target = to.pos.x;
+  // the bench grows by one spot: the mug and the things at its end slide along to make room
+  const items = Object.values(workshop.userData.items ?? {}), from = items.map(o => o.position.clone());
+  layoutDecor(workshop, E.portrait, benchSpan());
+  const dest = items.map(o => o.position.clone());
+  items.forEach((o, k) => o.position.copy(from[k]));
+  E.tween(0.9, t => items.forEach((o, k) => o.position.lerpVectors(from[k], dest[k], t)), ease.inOut);
+  await E.wait(1.0);
+  const st = rebuild(i, false), g = st.group, p0 = g.position.clone(), r0 = g.rotation.clone();
+  await E.tween(1.3, t => {
+    const k = ease.out(t), sway = Math.sin(t * Math.PI * 2.2) * (1 - t);
+    g.position.set(p0.x + sway * 0.35, p0.y + 2.4 * (1 - k), p0.z);
+    g.rotation.set(r0.x + sway * 0.12, r0.y, r0.z + sway * 0.18);
+  });
+  g.position.copy(p0); g.rotation.copy(r0);
+  sfx.rustle(); E.squash(st.ctx.nodes.main, 0.05);
+  buildTrail(); showTrail(true);
+  await E.wait(0.5);
 }
 
 function goHome() {
@@ -776,9 +877,9 @@ const hand = (() => {
           { transform: at(a.x, a.y), opacity: 0 },
         ], { duration: hold ? 2400 : 1500, easing: 'ease-out' });
       } else if (spec.kind === 'turn') {
-        // turn: the finger circles the part twice
-        const R = 38, frames = [{ transform: at(a.x + R, a.y), opacity: 0 }];
-        for (let k = 0; k <= 16; k++) { const ang = k / 16 * Math.PI * 4; frames.push({ transform: at(a.x + Math.cos(ang) * R, a.y + Math.sin(ang) * R, .86), opacity: 1 }); }
+        // turn: the finger circles the part twice, the way it has to turn (dir 1 clockwise on screen, -1 anticlockwise)
+        const R = 38, dir = spec.dir < 0 ? -1 : 1, frames = [{ transform: at(a.x + R, a.y), opacity: 0 }];
+        for (let k = 0; k <= 16; k++) { const ang = dir * k / 16 * Math.PI * 4; frames.push({ transform: at(a.x + Math.cos(ang) * R, a.y + Math.sin(ang) * R, .86), opacity: 1 }); }
         frames.push({ transform: at(a.x + R, a.y), opacity: 0 });
         anim = el.animate(frames, { duration: 2600, easing: 'ease-in-out' });
       } else {
@@ -836,23 +937,58 @@ const tog = (id, key, fn) => {
 };
 tog('sMusic', 'music', on => audio.setMusic(on));
 tog('sSfx', 'sfx', on => audio.setSfx(on));
+// the language: every choice listed in its own name; a change rewrites the labels, the journal page and the letter
+// at once, with no restart
+{
+  const sel = $('sLang');
+  for (const [c, n] of LANGS) sel.add(new Option(n, c));
+  sel.onchange = async () => {
+    audio.tap();
+    save.lang = await setLang(sel.value); store();
+    sel.value = save.lang;
+    relangLetter();
+    journal?.relang(stations.find(s => s && s.level.id === journal.id));
+  };
+}
 document.addEventListener('visibilitychange', () => audio.setPaused(document.hidden));
 
 // ---------- boot ----------
+// Opening the game only the objects in and near the first view are built; the rest of the bench follows one per
+// frame once the first picture is up (or all at once on the next showHome, if the player has already left home).
+let later = null;
+function buildLater() {
+  if (!later) return;
+  if (mode !== 'home') { later = null; return; }
+  const i = later.values().next().value;
+  if (i == null) { later = null; buildTrail(); showTrail(true); highlightNext(); return; }
+  later.delete(i);
+  if (!stations[i]) buildStation(i, isFixed(LEVELS[i]), !arrivedLevels().includes(i));
+  requestAnimationFrame(buildLater);
+}
 (async () => {
   performance.mark('fx:boot');
-  await poki.init();
-  performance.mark('fx:sdk');
+  // the SDK starts up alongside the fonts and the first build, and only has to be done by the time we say "loaded"
+  const sdkReady = poki.init();
   // the model labels are painted with Lilita One, so it must be ready before the bench is built
-  await Promise.all([document.fonts?.load('40px "Lilita One"'), document.fonts?.load('700 40px Kalam')]).catch(() => {});
+  // and the player's language (as chosen before, else the browser's) is fetched alongside them
+  save.lang ??= detect();
+  const langReady = setLang(save.lang).then(c => { $('sLang').value = save.lang = c; });
+  await Promise.all([document.fonts?.load('40px "Lilita One"'), document.fonts?.load('700 40px Kalam'), langReady]).catch(() => {});
   await document.fonts?.ready;
   performance.mark('fx:fonts');
   writeTitle(E, workshop);   // the name written on the cutting mat (it needs the handwriting font)
   journal = makeJournal(E, workshop.userData.mat);   // and the workshop journal beside it
+  {
+    const g = known(selectedId) ? byId(selectedId) : nextUp() ?? arrivedLevels().at(-1) ?? 0, gx = stationX(g);
+    later = new Set([...arrivedLevels(), ...lockedLevels()].filter(i => i !== g && Math.abs(stationX(i) - gx) > benchOf().dx * 3));
+  }
+  await sdkReady;
+  performance.mark('fx:sdk');
   document.body.classList.remove('booting');
   $('loading').classList.add('hidden');
   poki.loaded();
   showHome({ snap: true });
+  requestAnimationFrame(() => requestAnimationFrame(buildLater));
   performance.mark('fx:home');
   E.r.domElement && requestAnimationFrame(() => requestAnimationFrame(() => performance.mark('fx:frame')));
   // a quick suggestion to put headphones on, which fades away by itself

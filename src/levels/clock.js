@@ -196,18 +196,18 @@ export default {
   layout(portrait) {
     return portrait ? {
       gearA: [-0.95, 0.03, 2.2, 0, -L], gearB: [0.0, 0.03, 2.2, 0, -L], gearC: [0.85, 0.03, 2.2, 0, -L],
-      bell: [-0.9, 0, 3.05], hour: [0.05, 0.01, 3.05, 0.4, -L], minute: [0.35, 0.01, 3.1, 0.4, -L], tray: [1.05, 0, 3.15],
+      bell: [-0.9, 0, 3.05], hour: [0.05, 0.04, 3.05, 0.4, -L], minute: [0.35, 0.04, 3.1, 0.4, -L], tray: [1.05, 0, 3.15],
     } : {
       gearA: [2.35, 0.03, -0.95, 0, -L], gearB: [2.45, 0.03, -0.15, 0, -L], gearC: [2.3, 0.03, 0.5, 0, -L],
-      bell: [-2.35, 0, -0.55], hour: [-2.5, 0.01, 0.35, 0.5, -L], minute: [-2.2, 0.01, 0.45, 0.5, -L], tray: [2.45, 0, 1.35],
+      bell: [-2.35, 0, -0.55], hour: [-2.5, 0.04, 0.35, 0.5, -L], minute: [-2.2, 0.04, 0.45, 0.5, -L], tray: [2.45, 0, 1.35],
     };
   },
 
   steps: [
-    { t: 'move', item: 'cover', open: true, to: coverDown, focus: (ctx, E) => ['clock', coverDown(ctx, E).pos] },
+    { t: 'move', item: 'cover', open: true, to: coverDown, focus: (ctx, E) => ['clock', ctx.root.localToWorld(coverDown(ctx, E).pos.clone())] },
     { t: 'place', items: ['gearA', 'gearB', 'gearC'], slots: ['gearASlot', 'gearBSlot', 'gearCSlot'], focus: ['clock', 'gearA', 'gearB', 'gearC'], onSnap: (o, sl, ctx) => { ctx.nodes.clock.userData.gears[o.userData.kind] = o; sfx.click(); } },
     { t: 'place', items: ['bell'], slots: ['bellSlot'], focus: ['clock', 'bell'], onSnap: () => sfx.ding() },
-    { t: 'move', item: 'cover', to: 'coverOn', focus: (ctx, E) => ['clock', coverDown(ctx, E).pos] },
+    { t: 'move', item: 'cover', to: 'coverOn', focus: (ctx, E) => ['clock', ctx.root.localToWorld(coverDown(ctx, E).pos.clone())] },
     { t: 'flip', item: 'clock', axis: 'y', angle: Math.PI, lift: 0.4, focus: ['clock'] },
     {
       t: 'pull', item: 'glass', dir: [0, 0, 1], dist: 0.3, sound: 'open', focus: ['clock'],

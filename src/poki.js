@@ -11,6 +11,9 @@ export const poki = {
 
   async init() {
     try {
+      // the SDK script loads async (it must never hold up the game's own scripts): wait for it to arrive
+      const tag = document.getElementById('poki-sdk');
+      if (!sdk() && tag) await timeout(new Promise(r => { tag.addEventListener('load', r, { once: true }); tag.addEventListener('error', r, { once: true }); }), 4000);
       if (!sdk()) return;
       await timeout(sdk().init(), 3000);
       this.ready = true;

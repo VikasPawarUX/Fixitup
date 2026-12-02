@@ -1,0 +1,71 @@
+{
+  "ui": {
+    "settings": "Ajustes",
+    "music": "Música",
+    "sounds": "Sonidos",
+    "language": "Idioma",
+    "done": "Listo",
+    "refix": "Repetir",
+    "fixed": "¡Arreglado!",
+    "bestWith": "Mejor con",
+    "headphones": "auriculares",
+    "home": "Inicio"
+  },
+  "objects": {
+    "console": {
+      "name": "Consola de bolsillo",
+      "note": "¿Te acuerdas de cuando dos pilas AA significaban horas de aventura?"
+    },
+    "cassette": {
+      "name": "Radiocasete",
+      "note": "Cuando hacer una playlist era grabar tus canciones favoritas en una cinta."
+    },
+    "rc": {
+      "name": "Coche teledirigido",
+      "note": "Cualquier entrada de casa era un circuito de carreras."
+    },
+    "camera": {
+      "name": "Cámara instantánea",
+      "note": "Cuando cada foto era una pequeña sorpresa."
+    },
+    "record": {
+      "name": "Tocadiscos",
+      "note": "Un pequeño crujido antes de la música lo hacía todo especial."
+    },
+    "radio": {
+      "name": "Radio retro",
+      "note": "Encontrar tu emisora favorita era parte de la diversión."
+    },
+    "clock": {
+      "name": "Despertador",
+      "note": "Antes de los smartphones, las mañanas empezaban con un timbre mecánico."
+    },
+    "musicbox": {
+      "name": "Caja de música",
+      "note": "Una melodía diminuta capaz de despertar mil recuerdos."
+    },
+    "phone": {
+      "name": "Teléfono antiguo",
+      "note": "Cuando llamar a un amigo significaba saberse su número de memoria."
+    },
+    "arcade": {
+      "name": "Máquina recreativa",
+      "note": "Una moneda más. Una oportunidad más de batir el récord."
+    },
+    "letter": {
+      "name": "Para ti",
+      "note": "Un pequeño sobre en el banco de trabajo, para quien lo arregló todo."
+    }
+  },
+  "letter": {
+    "envelope": "Para ti",
+    "greet": "Hola, manitas:",
+    "paras": [
+      "Me dedico al diseño UX en Singapur y me encanta arreglar cosas.",
+      "Creé este pequeño juego para celebrar el placer de reparar viejos tesoros y devolver a la vida recuerdos olvidados.",
+      "Gracias por pasar un ratito en mi taller."
+    ],
+    "close": "¡Sigue arreglando cosas!",
+    "sign": "— Vikas"
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "ui": {
+    "settings": "Paramètres",
+    "music": "Musique",
+    "sounds": "Sons",
+    "language": "Langue",
+    "done": "OK",
+    "refix": "Refaire",
+    "fixed": "Réparé !",
+    "bestWith": "À savourer avec",
+    "headphones": "un casque",
+    "home": "Accueil"
+  },
+  "objects": {
+    "console": {
+      "name": "Console de poche",
+      "note": "Tu te souviens quand deux piles AA promettaient des heures d’aventure ?"
+    },
+    "cassette": {
+      "name": "Lecteur de cassettes",
+      "note": "Quand faire une playlist, c’était enregistrer ses chansons préférées sur une cassette."
+    },
+    "rc": {
+      "name": "Voiture télécommandée",
+      "note": "Chaque allée devenait un circuit de course."
+    },
+    "camera": {
+      "name": "Appareil instantané",
+      "note": "Quand chaque photo était une petite surprise."
+    },
+    "record": {
+      "name": "Tourne-disque",
+      "note": "Un petit crépitement avant la musique, et tout devenait magique."
+    },
+    "radio": {
+      "name": "Radio rétro",
+      "note": "Trouver sa station préférée faisait partie du plaisir."
+    },
+    "clock": {
+      "name": "Réveil",
+      "note": "Avant les smartphones, les matins commençaient par une sonnerie mécanique."
+    },
+    "musicbox": {
+      "name": "Boîte à musique",
+      "note": "Une petite mélodie capable de réveiller mille souvenirs."
+    },
+    "phone": {
+      "name": "Téléphone vintage",
+      "note": "Quand appeler un ami voulait dire connaître son numéro par cœur."
+    },
+    "arcade": {
+      "name": "Borne d’arcade",
+      "note": "Encore une pièce. Encore une chance de battre le record."
+    },
+    "letter": {
+      "name": "Pour toi",
+      "note": "Une petite enveloppe laissée sur l’établi, pour qui a tout réparé."
+    }
+  },
+  "letter": {
+    "envelope": "Pour toi",
+    "greet": "Bonjour à toi qui répares,",
+    "paras": [
+      "Je suis designer UX à Singapour, et j’adore réparer les choses.",
+      "J’ai créé ce petit jeu pour célébrer le plaisir de réparer de vieux trésors et de redonner vie à des souvenirs oubliés.",
+      "Merci d’avoir passé un peu de ton temps dans mon atelier."
+    ],
+    "close": "Continue à réparer !",
+    "sign": "— Vikas"
+  }
+}
