@@ -11,6 +11,8 @@ import { LEVELS } from './levels/index.js';
 import { buildWorkshop, layoutDecor, writeTitle, CARD_W } from './workshop.js';
 import { decalTexture } from './materials.js';
 import { makeJournal } from './journal.js';
+import { LANGS, detect, setLang } from './i18n.js';
+import { relang as relangLetter } from './levels/letter.js';
 
 performance.mark('fx:main');
 const $ = id => document.getElementById(id);
@@ -134,40 +136,73 @@ function buildStation(i, fixed, locked = false) {
   const up = dt => { if (locked || (nav.on && Math.abs(group.position.x - nav.x) > nav.reach + 3)) return; ctx.update?.(dt); };
   E.updaters.add(up);
   const st = (stations[i] = { i, level, ctx, group, fixed, up, locked });
-  if (fixed && !level.ending) addTick(st);
-  if (locked) fade(st, LOCKED);
+  if ((fixed || locked) && !level.ending) addTick(st);   // a tick once repaired, a padlock while it waits
+  if (locked) fade(st, 1);
   return st;
 }
-// a waiting object is see-through and casts no shadow; its own copies of the materials carry the opacity
-const LOCKED = 0.32;
-function fade(st, k) {
+// a waiting object stands solid but dusty and faded, like something long in storage: its own copies of the
+// materials wash every colour (printed labels and screens too) out towards a warm dusty grey. `fade(st, d)` sets
+// how dusty: 1 waiting, 0 its own colours again (it is animated from 1 to 0 as the object arrives)
+const DUSTY = `
+uniform float uDust;
+vec3 dusty(vec3 c) {
+  float l = dot(c, vec3(0.299, 0.587, 0.114));
+  vec3 g = vec3(l) * vec3(1.03, 0.98, 0.9);                 // a warm grey, not a cold one
+  g = mix(g, vec3(0.66, 0.6, 0.52), 0.22);                   // a film of dust: lifted shadows, less contrast
+  return mix(c, g, uDust * 0.88);
+}
+`;
+function fade(st, d) {
   st.fadeMats ??= new Map();
   st.group.traverse(o => {
-    if (!o.isMesh || o.userData.tick) return;
-    if (!o.userData.base) { o.userData.base = o.material; o.userData.baseOpacity = o.material.opacity; o.userData.baseShadow = o.castShadow; }
+    if (!o.isMesh || o.userData.tick || Array.isArray(o.material)) return;
+    o.userData.base ??= o.material;
     const src = o.userData.base;
     let m = st.fadeMats.get(src);
-    if (!m) { m = src.clone(); m.transparent = true; st.fadeMats.set(src, m); }
-    m.opacity = o.userData.baseOpacity * k;
-    o.material = k >= 1 ? src : m;
-    o.castShadow = k >= 1 && o.userData.baseShadow;
+    if (!m) {
+      m = src.clone();
+      const u = m.userData.dust = { value: 1 }, prev = src.onBeforeCompile;
+      m.onBeforeCompile = (sh, r) => {
+        prev?.call(m, sh, r);
+        sh.uniforms.uDust = u;
+        sh.fragmentShader = DUSTY + sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.rgb = dusty(gl_FragColor.rgb);');
+      };
+      m.customProgramCacheKey = () => `${src.customProgramCacheKey?.() ?? ''}|dusty`;
+      st.fadeMats.set(src, m);
+    }
+    m.userData.dust.value = d;
+    o.material = d > 0 ? m : src;
   });
 }
 
 // ---------- the repaired mark: a little taped paper note with a green tick, lying on the table ----------
-let tickTex = null;
-function tickTexture() {
-  if (tickTex) return tickTex;
-  return (tickTex = decalTexture(256, 256, (x, w, h) => {
+// the sticky notes beside objects on the bench: a green tick on a repaired one, a padlock on one still waiting
+const noteTex = {};
+function tickTexture(kind = 'tick') {
+  if (noteTex[kind]) return noteTex[kind];
+  return (noteTex[kind] = decalTexture(256, 256, (x, w, h) => {
     const paper = [[34, 52], [118, 44], [204, 50], [212, 128], [206, 214], [126, 220], [40, 212], [44, 132]];
     const path = (dx = 0, dy = 0) => { x.beginPath(); paper.forEach(([a, b], k) => (k ? x.lineTo : x.moveTo).call(x, a + dx, b + dy)); x.closePath(); };
     // a soft shadow on the wood, then the paper
     x.save(); x.filter = 'blur(7px)'; x.fillStyle = 'rgba(60,28,8,.42)'; path(5, 9); x.fill(); x.restore();
     const g = x.createLinearGradient(0, 40, 0, 220); g.addColorStop(0, '#fbf4e4'); g.addColorStop(1, '#efe2c4');
     x.fillStyle = g; path(); x.fill();
-    // the green hand-drawn tick
-    x.strokeStyle = '#3f9a45'; x.lineWidth = 19; x.lineCap = 'round'; x.lineJoin = 'round';
-    x.beginPath(); x.moveTo(74, 132); x.quadraticCurveTo(92, 150, 106, 172); x.quadraticCurveTo(140, 108, 186, 70); x.stroke();
+    x.lineCap = 'round'; x.lineJoin = 'round';
+    if (kind === 'lock') {
+      // a hand-drawn padlock in warm brown ink: the shackle, the body with a slight wobble, and the keyhole
+      const INK = '#7a4b26';
+      x.strokeStyle = INK; x.lineWidth = 15;
+      x.beginPath(); x.moveTo(94, 124); x.lineTo(94, 102); x.bezierCurveTo(94, 64, 160, 62, 161, 101); x.lineTo(162, 124); x.stroke();
+      x.fillStyle = INK;
+      x.beginPath(); x.moveTo(72, 126); x.quadraticCurveTo(128, 120, 184, 125); x.quadraticCurveTo(188, 160, 183, 196); x.quadraticCurveTo(128, 202, 73, 195); x.quadraticCurveTo(68, 160, 72, 126); x.fill();
+      x.fillStyle = '#f6edd8';
+      x.beginPath(); x.arc(128, 152, 11, 0, Math.PI * 2); x.fill();
+      x.beginPath(); x.moveTo(122, 156); x.lineTo(134, 156); x.lineTo(131, 178); x.lineTo(125, 178); x.closePath(); x.fill();
+    } else {
+      // the green hand-drawn tick
+      x.strokeStyle = '#3f9a45'; x.lineWidth = 19;
+      x.beginPath(); x.moveTo(74, 132); x.quadraticCurveTo(92, 150, 106, 172); x.quadraticCurveTo(140, 108, 186, 70); x.stroke();
+    }
     // a strip of masking tape across the top
     x.save(); x.translate(122, 50); x.rotate(-0.06);
     x.fillStyle = 'rgba(222,200,148,.92)'; x.beginPath();
@@ -176,16 +211,16 @@ function tickTexture() {
   }));
 }
 function addTick(st, pop = false) {
-  const { ctx, group } = st;
+  const { ctx, group } = st, kind = st.locked ? 'lock' : 'tick';
   // beside the object's right side, on the side away from the path that leaves it for the next object
   group.updateWorldMatrix(true, true);
   const b = E.bounds([ctx.root]);
   const B = benchOf(), here = spotOf(st.level.id), nextZ = B.rows[(here.k + 1) % B.rows.length];
   const toFront = nextZ > here.z;
   const at = V(b.max.x + 0.5, 0, toFront ? b.min.z + 0.45 : b.max.z - 0.45);
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: tickTexture(), transparent: true, roughness: 0.9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: tickTexture(kind), transparent: true, roughness: 0.9, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
   m.position.copy(group.worldToLocal(at)).setY(0.02);
-  m.rotation.y = (toFront ? 0.18 : -0.12) - 0.04;
+  m.rotation.y = (toFront ? 0.18 : -0.12) - 0.04 + (kind === 'lock' ? 0.1 : 0);
   m.userData.fx = true; m.userData.noBounds = true; m.userData.tick = true; m.raycast = () => {};
   m.renderOrder = 1;
   group.add(m);
@@ -197,7 +232,7 @@ function dropStation(s) {
   E.updaters.delete(s.up);
   s.ctx.dispose?.();
   E.scene.remove(s.group);
-  s.group.traverse(o => { if (o.isMesh) { o.geometry?.dispose(); if (o.userData.fx && o.material?.map) { if (o.material.map !== tickTex) o.material.map.dispose(); o.material.dispose(); } } });
+  s.group.traverse(o => { if (o.isMesh) { o.geometry?.dispose(); if (o.userData.fx && o.material?.map) { if (!Object.values(noteTex).includes(o.material.map)) o.material.map.dispose(); o.material.dispose(); } } });
   s.fadeMats?.forEach(m => m.dispose());
 }
 function rebuild(i, fixed) { dropStation(stations[i]); return buildStation(i, fixed); }
@@ -323,8 +358,8 @@ function showHome({ snap = false, guide = false } = {}) {
   $('hud').classList.add('hidden');
   $('home').classList.remove('hidden');
   hideRefix();
-  for (const i of arrivedLevels()) { const l = LEVELS[i]; if (!stations[i] || stations[i].locked || stations[i].fixed !== isFixed(l)) rebuild(i, isFixed(l)); }
-  for (const i of lockedLevels()) if (!stations[i]) buildStation(i, false, true);
+  for (const i of arrivedLevels()) { const l = LEVELS[i]; if (later?.has(i)) continue; if (!stations[i] || stations[i].locked || stations[i].fixed !== isFixed(l)) rebuild(i, isFixed(l)); }
+  for (const i of lockedLevels()) if (!stations[i] && !later?.has(i)) buildStation(i, false, true);
   for (const st of stations) if (st) st.group.visible = true;
   // until the player has tapped something, the recommended next object is the selected one
   const n = nextUp(), ids = arrivedLevels();
@@ -493,18 +528,20 @@ function clearHomeHint() {
   clearTimeout(hintTimer);
   hand.show(null);
 }
-function scheduleHomeHint() {
+function scheduleHomeHint(delay = null) {
   clearHomeHint();
-  const i = nextUp();
-  if (i == null) return;
+  // the hand taps the selected object (the recommended next one until the player picks another), saying "tap to start"
+  const target = () => { const sel = selectedStation(); return sel && !sel.locked ? sel : stations[nextUp()] ?? null; };
+  if (!target()) return;
   const first = !Object.keys(save.fixed).length;
   hintTimer = setTimeout(() => {
-    if (mode !== 'home' || nav.drag || nav.v || nav.target != null) return;
-    const st = stations[i]; if (!st) return;
+    if (mode !== 'home') return;
+    if (nav.drag || nav.v || nav.target != null) { scheduleHomeHint(400); return; }   // wait for the bench to settle
+    const st = target(); if (!st) return;
     const r = screenBox(st.ctx.nodes.main);
-    if (r.x1 < 0 || r.x0 > E.w) return;                // not while it is out of view
-    hand.show({ kind: 'tap', from: () => { const r = screenBox(stations[i]?.ctx.nodes.main ?? st.ctx.nodes.main); return { x: (r.x0 + r.x1) / 2 + (r.x1 - r.x0) * 0.12, y: r.y0 + (r.y1 - r.y0) * 0.68 }; } });
-  }, first ? 900 : 6000);
+    if (r.x1 < 0 || r.x0 > E.w) { scheduleHomeHint(1000); return; }                   // not while it is out of view
+    hand.show({ kind: 'tap', from: () => { const r = screenBox(st.ctx.nodes.main); return { x: (r.x0 + r.x1) / 2 + (r.x1 - r.x0) * 0.12, y: r.y0 + (r.y1 - r.y0) * 0.68 }; } });
+  }, delay ?? (first ? 900 : 1600));
 }
 
 function stationAt(p) {
@@ -589,6 +626,7 @@ function hideRefix() { refixFor = null; $('refix').classList.add('hidden'); }
 // ---------- select: the object moves onto the mat and the repair begins ----------
 async function select(i) {
   if (mode !== 'home') return;
+  if (!stations[i]) { later?.delete(i); buildStation(i, isFixed(LEVELS[i]), !arrivedLevels().includes(i)); }
   pick(stations[i]);
   mode = 'moving';
   E.handler = null;
@@ -747,7 +785,8 @@ async function arriveNext() {
   nav.target = to.pos.x;
   await E.wait(0.9);
   let st = stations[i];
-  if (st?.locked) await E.tween(0.6, t => fade(st, LOCKED + (1 - LOCKED) * t), ease.inOut);
+  // the colour comes back into it as the padlock note shrinks away
+  if (st?.locked) await Promise.all([E.tween(0.8, t => fade(st, 1 - t), ease.inOut), st.tick && E.tween(0.35, t => st.tick.scale.setScalar(Math.max(0.01, 1 - t * t)))]);
   st = rebuild(i, false);
   sfx.drop(); E.squash(st.ctx.nodes.main, 0.08);
   E.ripple(to.pos.clone().add(V(0, 0.05, 0)), 1.1);
@@ -898,23 +937,58 @@ const tog = (id, key, fn) => {
 };
 tog('sMusic', 'music', on => audio.setMusic(on));
 tog('sSfx', 'sfx', on => audio.setSfx(on));
+// the language: every choice listed in its own name; a change rewrites the labels, the journal page and the letter
+// at once, with no restart
+{
+  const sel = $('sLang');
+  for (const [c, n] of LANGS) sel.add(new Option(n, c));
+  sel.onchange = async () => {
+    audio.tap();
+    save.lang = await setLang(sel.value); store();
+    sel.value = save.lang;
+    relangLetter();
+    journal?.relang(stations.find(s => s && s.level.id === journal.id));
+  };
+}
 document.addEventListener('visibilitychange', () => audio.setPaused(document.hidden));
 
 // ---------- boot ----------
+// Opening the game only the objects in and near the first view are built; the rest of the bench follows one per
+// frame once the first picture is up (or all at once on the next showHome, if the player has already left home).
+let later = null;
+function buildLater() {
+  if (!later) return;
+  if (mode !== 'home') { later = null; return; }
+  const i = later.values().next().value;
+  if (i == null) { later = null; buildTrail(); showTrail(true); highlightNext(); return; }
+  later.delete(i);
+  if (!stations[i]) buildStation(i, isFixed(LEVELS[i]), !arrivedLevels().includes(i));
+  requestAnimationFrame(buildLater);
+}
 (async () => {
   performance.mark('fx:boot');
-  await poki.init();
-  performance.mark('fx:sdk');
+  // the SDK starts up alongside the fonts and the first build, and only has to be done by the time we say "loaded"
+  const sdkReady = poki.init();
   // the model labels are painted with Lilita One, so it must be ready before the bench is built
-  await Promise.all([document.fonts?.load('40px "Lilita One"'), document.fonts?.load('700 40px Kalam')]).catch(() => {});
+  // and the player's language (as chosen before, else the browser's) is fetched alongside them
+  save.lang ??= detect();
+  const langReady = setLang(save.lang).then(c => { $('sLang').value = save.lang = c; });
+  await Promise.all([document.fonts?.load('40px "Lilita One"'), document.fonts?.load('700 40px Kalam'), langReady]).catch(() => {});
   await document.fonts?.ready;
   performance.mark('fx:fonts');
   writeTitle(E, workshop);   // the name written on the cutting mat (it needs the handwriting font)
   journal = makeJournal(E, workshop.userData.mat);   // and the workshop journal beside it
+  {
+    const g = known(selectedId) ? byId(selectedId) : nextUp() ?? arrivedLevels().at(-1) ?? 0, gx = stationX(g);
+    later = new Set([...arrivedLevels(), ...lockedLevels()].filter(i => i !== g && Math.abs(stationX(i) - gx) > benchOf().dx * 3));
+  }
+  await sdkReady;
+  performance.mark('fx:sdk');
   document.body.classList.remove('booting');
   $('loading').classList.add('hidden');
   poki.loaded();
   showHome({ snap: true });
+  requestAnimationFrame(() => requestAnimationFrame(buildLater));
   performance.mark('fx:home');
   E.r.domElement && requestAnimationFrame(() => requestAnimationFrame(() => performance.mark('fx:frame')));
   // a quick suggestion to put headphones on, which fades away by itself

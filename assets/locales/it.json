@@ -1,0 +1,71 @@
+{
+  "ui": {
+    "settings": "Impostazioni",
+    "music": "Musica",
+    "sounds": "Suoni",
+    "language": "Lingua",
+    "done": "Fatto",
+    "refix": "Di nuovo",
+    "fixed": "Riparato!",
+    "bestWith": "Meglio con",
+    "headphones": "le cuffie",
+    "home": "Inizio"
+  },
+  "objects": {
+    "console": {
+      "name": "Console tascabile",
+      "note": "Ti ricordi quando due pile stilo volevano dire ore di avventure?"
+    },
+    "cassette": {
+      "name": "Mangianastri",
+      "note": "Quando fare una playlist voleva dire registrare le tue canzoni preferite su una cassetta."
+    },
+    "rc": {
+      "name": "Macchinina radiocomandata",
+      "note": "Ogni vialetto era una pista da corsa."
+    },
+    "camera": {
+      "name": "Fotocamera istantanea",
+      "note": "Quando ogni foto era una piccola sorpresa."
+    },
+    "record": {
+      "name": "Giradischi",
+      "note": "Un piccolo fruscio prima della musica rendeva tutto speciale."
+    },
+    "radio": {
+      "name": "Radio retrò",
+      "note": "Trovare la tua stazione preferita era parte del divertimento."
+    },
+    "clock": {
+      "name": "Sveglia",
+      "note": "Prima degli smartphone, le mattine iniziavano con uno squillo meccanico."
+    },
+    "musicbox": {
+      "name": "Carillon",
+      "note": "Una piccola melodia capace di risvegliare mille ricordi."
+    },
+    "phone": {
+      "name": "Telefono d’epoca",
+      "note": "Quando chiamare un amico voleva dire ricordarsi il suo numero."
+    },
+    "arcade": {
+      "name": "Cabinato arcade",
+      "note": "Un’altra moneta. Un’altra occasione per battere il record."
+    },
+    "letter": {
+      "name": "Per te",
+      "note": "Una piccola busta lasciata sul banco, per chi ha riparato tutto."
+    }
+  },
+  "letter": {
+    "envelope": "Per te",
+    "greet": "Ciao, aggiustatutto,",
+    "paras": [
+      "Lavoro nel design UX a Singapore e adoro aggiustare le cose.",
+      "Ho creato questo piccolo gioco per celebrare la gioia di riparare vecchi tesori e riportare in vita ricordi dimenticati.",
+      "Grazie per aver passato un po’ del tuo tempo nel mio laboratorio."
+    ],
+    "close": "Continua ad aggiustare!",
+    "sign": "— Vikas"
+  }
+}

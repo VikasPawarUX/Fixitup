@@ -1,0 +1,71 @@
+{
+  "ui": {
+    "settings": "Ayarlar",
+    "music": "Müzik",
+    "sounds": "Sesler",
+    "language": "Dil",
+    "done": "Tamam",
+    "refix": "Yeniden",
+    "fixed": "Tamir edildi!",
+    "bestWith": "Şununla daha keyifli:",
+    "headphones": "kulaklık",
+    "home": "Ana sayfa"
+  },
+  "objects": {
+    "console": {
+      "name": "Cep Konsolu",
+      "note": "İki AA pilin saatlerce macera demek olduğu günleri hatırlıyor musun?"
+    },
+    "cassette": {
+      "name": "Kasetçalar",
+      "note": "Çalma listesi yapmak, en sevdiğin şarkıları kasete kaydetmek demekti."
+    },
+    "rc": {
+      "name": "Uzaktan Kumandalı Araba",
+      "note": "Her garaj yolu bir yarış pistiydi."
+    },
+    "camera": {
+      "name": "Şipşak Makine",
+      "note": "Her fotoğrafın küçük bir sürpriz olduğu zamanlar."
+    },
+    "record": {
+      "name": "Pikap",
+      "note": "Müzikten önceki o küçük cızırtı her şeyi özel kılardı."
+    },
+    "radio": {
+      "name": "Retro Radyo",
+      "note": "En sevdiğin istasyonu bulmak eğlencenin bir parçasıydı."
+    },
+    "clock": {
+      "name": "Çalar Saat",
+      "note": "Akıllı telefonlardan önce sabahlar mekanik bir zille başlardı."
+    },
+    "musicbox": {
+      "name": "Müzik Kutusu",
+      "note": "Binlerce anıyı geri getirebilen minicik bir melodi."
+    },
+    "phone": {
+      "name": "Eski Telefon",
+      "note": "Bir arkadaşı aramak, numarasını ezbere bilmek demekti."
+    },
+    "arcade": {
+      "name": "Atari Makinesi",
+      "note": "Bir jeton daha. Rekoru kırmak için bir şans daha."
+    },
+    "letter": {
+      "name": "Senin İçin",
+      "note": "Her şeyi tamir eden kişi için tezgâha bırakılmış küçük bir zarf."
+    }
+  },
+  "letter": {
+    "envelope": "Senin İçin",
+    "greet": "Sevgili Tamirci,",
+    "paras": [
+      "Singapur’da yaşayan ve bir şeyleri tamir etmeye bayılan bir UX tasarımcısıyım.",
+      "Bu küçük oyunu, eski hazineleri onarmanın ve unutulmuş anıları yeniden canlandırmanın keyfini kutlamak için yaptım.",
+      "Atölyemde biraz zaman geçirdiğin için teşekkürler."
+    ],
+    "close": "Tamir etmeye devam!",
+    "sign": "— Vikas"
+  }
+}

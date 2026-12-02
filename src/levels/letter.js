@@ -8,6 +8,7 @@ import { sfx } from '../sfx.js';
 import { decalTexture } from '../materials.js';
 import { drawTools } from '../logo.js';
 import { Q } from './parts.js';
+import { t } from '../i18n.js';
 
 const EW = 2.2, ED = 1.3, ET = 0.04, EY = 0.016;      // the envelope, lying on the mat (EY: just above its surface)
 const TOP = EY + ET;                                   // its top face
@@ -55,7 +56,7 @@ function paper(x, W, H, { creases = false, seed = 5 } = {}) {
   }
   x.restore();
 }
-// the letter's words, written in the workshop's handwriting
+// the letter's words, written in the workshop's handwriting (in the player's language; English if it has none)
 const LETTER = {
   greet: 'Dear Fixer,',
   paras: [
@@ -66,6 +67,25 @@ const LETTER = {
   close: 'Keep fixing things!',
   sign: '— Vikas',
 };
+const words = () => {
+  const paras = t('letter.paras', LETTER.paras);
+  return { greet: t('letter.greet', LETTER.greet), paras: Array.isArray(paras) ? paras : LETTER.paras, close: t('letter.close', LETTER.close), sign: t('letter.sign', LETTER.sign) };
+};
+// the papers painted with words, so a change of language can write them again in place
+const written = new Set();
+function writtenTexture(W, H, draw) {
+  const tx = decalTexture(W, H, draw);
+  written.add({ tx, draw });
+  tx.addEventListener('dispose', () => { for (const w of written) if (w.tx === tx) written.delete(w); });
+  return tx;
+}
+export function relang() {
+  for (const { tx, draw } of written) {
+    const c = tx.image, x = c.getContext('2d');
+    c.width = c.width;                                  // a clean sheet (and a fresh pen)
+    draw(x, c.width, c.height); tx.needsUpdate = true;
+  }
+}
 function heart(x, cx, cy, s) {
   x.beginPath();
   x.moveTo(cx, cy + s * 0.9);
@@ -76,7 +96,7 @@ function heart(x, cx, cy, s) {
 }
 function paintLetter(x, W, H) {
   paper(x, W, H, { creases: true, seed: 5 });
-  const left = W * 0.095, width = W * 0.81, size = Math.round(W * 0.054), lh = size * 1.38;
+  const L = words(), left = W * 0.095, width = W * 0.81;
   x.fillStyle = INK; x.strokeStyle = INK; x.textBaseline = 'alphabetic'; x.lineCap = 'round'; x.lineJoin = 'round';
   k = 41;
   const write = (t, px, y, at = left) => { x.save(); x.translate(at, y + (rnd() - 0.5) * 3); x.rotate((rnd() - 0.5) * 0.006); x.font = `700 ${px}px Kalam, cursive`; x.fillText(t, 0, 0); x.restore(); };
@@ -87,16 +107,27 @@ function paintLetter(x, W, H) {
     if (line) out.push(line);
     return out;
   };
+  // the largest hand (up to the usual one) whose words all end above the stamp's place at the foot
+  let size = Math.round(W * 0.054), lh;
+  for (; size > W * 0.03; size = Math.round(size * 0.95)) {
+    lh = size * 1.38;
+    let h = H * 0.1 + lh * 1.45;
+    for (const p of L.paras) h += wrap(p, size).length * lh + lh * 0.45;
+    h += lh * 0.15 + lh * 1.25;
+    x.font = `700 ${size * 1.12}px Kalam, cursive`;
+    if (h + lh + W * 0.075 <= H * 0.97 && x.measureText(L.greet).width <= width) break;
+  }
+  lh = size * 1.38;
   let y = H * 0.1;
-  write(LETTER.greet, size * 1.12, y);
+  write(L.greet, size * 1.12, y);
   y += lh * 1.45;
-  for (const p of LETTER.paras) { for (const l of wrap(p, size)) { write(l, size, y); y += lh; } y += lh * 0.45; }
+  for (const p of L.paras) { for (const l of wrap(p, size)) { write(l, size, y); y += lh; } y += lh * 0.45; }
   y += lh * 0.15;
-  write(LETTER.close, size, y);
+  write(L.close, size, y);
   x.font = `700 ${size}px Kalam, cursive`;
-  heart(x, left + x.measureText(LETTER.close).width + size * 0.7, y - size * 0.33, size * 0.34);
+  heart(x, left + x.measureText(L.close).width + size * 0.7, y - size * 0.33, size * 0.34);
   y += lh * 1.25;
-  write(LETTER.sign, size * 1.05, y, left + width * 0.06);
+  write(L.sign, size * 1.05, y, left + width * 0.06);
   // a small crossed-tools stamp at the foot, in the same ink (drawn on its own sheet: the stamp cuts its own gaps)
   const s = Math.round(W * 0.15), c = document.createElement('canvas'); c.width = c.height = s;
   drawTools(c.getContext('2d'), s / 2, s / 2, s * 0.92, INK);
@@ -115,8 +146,13 @@ function paintEnvelope(x, W, H) {
   x.strokeStyle = 'rgba(90,60,30,0.08)'; x.lineWidth = W * 0.012;
   x.beginPath(); x.moveTo(W * 0.04, H * 0.07); x.quadraticCurveTo(W * 0.3, tipY * 0.82, W * 0.5, tipY + 6); x.quadraticCurveTo(W * 0.7, tipY * 0.82, W * 0.96, H * 0.07); x.stroke();
   // "For You", with a little underline
-  x.fillStyle = BROWN; x.font = `700 ${Math.round(H * 0.2)}px Kalam, cursive`; x.textAlign = 'center'; x.textBaseline = 'alphabetic';
-  x.save(); x.translate(W * 0.5, H * 0.86); x.rotate(-0.04); x.fillText('For You', 0, 0);
+  const label = t('letter.envelope', 'For You');
+  let fs = Math.round(H * 0.2);
+  x.font = `700 ${fs}px Kalam, cursive`;
+  const lw = x.measureText(label).width;
+  if (lw > W * 0.62) fs = Math.floor(fs * W * 0.62 / lw);          // a longer phrase, written a little smaller
+  x.fillStyle = BROWN; x.font = `700 ${fs}px Kalam, cursive`; x.textAlign = 'center'; x.textBaseline = 'alphabetic';
+  x.save(); x.translate(W * 0.5, H * 0.86); x.rotate(-0.04); x.fillText(label, 0, 0);
   x.strokeStyle = 'rgba(233,177,58,0.9)'; x.lineWidth = H * 0.018; x.lineCap = 'round';
   x.beginPath(); x.moveTo(-W * 0.17, H * 0.045); x.quadraticCurveTo(0, H * 0.025, W * 0.17, H * 0.04); x.stroke();
   x.restore();
@@ -130,7 +166,7 @@ function envelope(E, open) {
   const grp = new THREE.Group();
   const body = E.mesh(g => { g.rbox(EW, ET, ED, 0, EY, 0, PAPER, { r: 0.012 }); }, PAPER_EDGE, true, 'rubber');
   grp.add(body);
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(EW - 0.02, ED - 0.02).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: decalTexture(1100, 650, paintEnvelope), roughness: 0.92, transparent: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false }));
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(EW - 0.02, ED - 0.02).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: writtenTexture(1100, 650, paintEnvelope), roughness: 0.92, transparent: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false }));
   face.position.y = TOP + 0.001; face.userData.fx = true; face.raycast = () => {};
   grp.add(face);
   // the wax seal at the flap's tip
@@ -171,7 +207,7 @@ function opener(E) {
 // fold(k): 1 folded in three, 0 lying flat
 function letter(E) {
   const W = 1400, H = Math.round(W * LH / LW);
-  const front = decalTexture(W, H, paintLetter), back = decalTexture(512, Math.round(512 * LH / LW), (x, w, h) => paper(x, w, h, { seed: 5 }));
+  const front = writtenTexture(W, H, paintLetter), back = decalTexture(512, Math.round(512 * LH / LW), (x, w, h) => paper(x, w, h, { seed: 5 }));
   const mat = t => new THREE.MeshStandardMaterial({ map: t, roughness: 0.9, alphaTest: 0.5, side: THREE.FrontSide });
   const fm = mat(front), bm = mat(back);
   const panel = i => {

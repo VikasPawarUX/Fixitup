@@ -304,9 +304,9 @@ export default {
         lid.userData.frameBox = E.bounds([lid]).clone();
       },
     },
-    { t: 'place', items: ['joystick'], slots: ['joySlot'], focus: fitShot, zoom: { margin: 1.3 }, onSnap: () => sfx.click() },
-    { t: 'place', items: ['btnA'], slots: ['btnASlot'], focus: fitShot, zoom: { margin: 1.3 }, onSnap: () => sfx.click() },
-    { t: 'place', items: ['btnB'], slots: ['btnBSlot'], focus: fitShot, zoom: { margin: 1.3 }, onSnap: () => sfx.click() },
+    { t: 'place', items: ['joystick'], slots: ['joySlot'], focus: fitShot, zoom: { margin: 1.15, persp: true }, onSnap: () => sfx.click() },
+    { t: 'place', items: ['btnA'], slots: ['btnASlot'], focus: fitShot, zoom: { margin: 1.15, persp: true }, onSnap: () => sfx.click() },
+    { t: 'place', items: ['btnB'], slots: ['btnBSlot'], focus: fitShot, zoom: { margin: 1.15, persp: true }, onSnap: () => sfx.click() },
     {
       // put the lid back on: drag it from the mat onto the panel (it glows, and its ghost shows where it goes)
       t: 'move', item: 'lid', to: 'lidSlot', focus: ['cab', 'lid'],

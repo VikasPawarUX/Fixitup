@@ -1,0 +1,71 @@
+{
+  "ui": {
+    "settings": "Pengaturan",
+    "music": "Musik",
+    "sounds": "Suara",
+    "language": "Bahasa",
+    "done": "Selesai",
+    "refix": "Ulangi",
+    "fixed": "Beres!",
+    "bestWith": "Paling seru pakai",
+    "headphones": "headphone",
+    "home": "Beranda"
+  },
+  "objects": {
+    "console": {
+      "name": "Konsol Saku",
+      "note": "Ingat waktu dua baterai AA berarti petualangan berjam-jam?"
+    },
+    "cassette": {
+      "name": "Pemutar Kaset",
+      "note": "Saat bikin playlist berarti merekam lagu favoritmu ke kaset."
+    },
+    "rc": {
+      "name": "Mobil RC",
+      "note": "Setiap halaman rumah jadi sirkuit balap."
+    },
+    "camera": {
+      "name": "Kamera Instan",
+      "note": "Dulu, setiap foto adalah kejutan kecil."
+    },
+    "record": {
+      "name": "Pemutar Piringan Hitam",
+      "note": "Sedikit bunyi kresek sebelum musik membuat semuanya terasa istimewa."
+    },
+    "radio": {
+      "name": "Radio Jadul",
+      "note": "Mencari stasiun favorit adalah bagian dari keseruannya."
+    },
+    "clock": {
+      "name": "Jam Weker",
+      "note": "Sebelum ada ponsel pintar, pagi dimulai dengan dering mekanis."
+    },
+    "musicbox": {
+      "name": "Kotak Musik",
+      "note": "Melodi mungil yang bisa membangkitkan seribu kenangan."
+    },
+    "phone": {
+      "name": "Telepon Antik",
+      "note": "Saat menelepon teman berarti harus hafal nomornya."
+    },
+    "arcade": {
+      "name": "Mesin Arkade",
+      "note": "Satu koin lagi. Satu kesempatan lagi untuk memecahkan skor tertinggi."
+    },
+    "letter": {
+      "name": "Untukmu",
+      "note": "Sebuah amplop kecil di meja kerja, untuk siapa pun yang telah memperbaiki semuanya."
+    }
+  },
+  "letter": {
+    "envelope": "Untukmu",
+    "greet": "Halo, Juru Perbaiki,",
+    "paras": [
+      "Aku desainer UX yang tinggal di Singapura dan senang sekali memperbaiki barang.",
+      "Aku membuat game kecil ini untuk merayakan serunya memperbaiki harta lama dan menghidupkan kembali kenangan yang terlupakan.",
+      "Terima kasih sudah meluangkan sedikit waktumu di bengkelku."
+    ],
+    "close": "Terus perbaiki barang-barang, ya!",
+    "sign": "— Vikas"
+  }
+}

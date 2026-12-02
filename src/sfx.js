@@ -54,6 +54,14 @@ export const sfx = {
     }
     audio.note(out ? 1568 : 784, t + dur, 0.09, 0.25, 'triangle');
   },
+  // the same ratchet, one click at a time, for a turn the player drives (p: 0..1 through the turn)
+  ratchetTick(p, out = true) {
+    if (!ok()) return;
+    const t = now(), k = Math.round(p * 100);
+    noise(t, 0.03, 0.22, out ? 2200 + p * 1800 : 4000 - p * 1800, 3);
+    if (k % 2 === 0 || Math.random() < 0.5) audio.note(out ? 900 + p * 500 : 1400 - p * 500, t, 0.02, 0.03, 'square');
+  },
+  ratchetEnd(out = true) { if (!ok()) return; audio.note(out ? 1568 : 784, now(), 0.09, 0.25, 'triangle'); },
   unplug() { if (!ok()) return; const t = now(); sweep(820, 210, t, 0.16, 0.26); noise(t, 0.06, 0.18, 1400, 1.5); },
   plug() { if (!ok()) return; const t = now(); this.click(t, 0.4); audio.note(1318.5, t + 0.04, 0.09, 0.22, 'triangle'); },
   whoosh() { if (!ok()) return; noise(now(), 0.28, 0.16, 600, 0.8, 'bandpass', 2400); },

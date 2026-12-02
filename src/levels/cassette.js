@@ -287,11 +287,12 @@ export default {
     { t: 'rub', item: 'cassette', tool: 'cloth', dirt: ['dirt0', 'dirt1', 'dirt2', 'dirt3', 'dirt4', 'dirt5'], px: 700, focus: ['cassette', 'cloth'] },
     { t: 'place', items: ['pencil'], slots: ['hub'], focus: ['cassette', 'pencil'] },
     {
-      t: 'hold', item: 'pencil', secs: 1.6, focus: ['cassette'], zoom: { margin: 1.5 },
-      onProgress(p, dt, ctx) {
-        const { pencil, cassette: tape } = ctx.nodes;
-        pencil.rotation.y += dt * 9;
-        tape.userData.hubs.L.rotation.y += dt * 9; tape.userData.hubs.R.rotation.y += dt * 9;
+      // the pencil turns with the player's circling (clockwise, a turn and a half) and winds the loose tape back in
+      t: 'turn', item: 'pencil', dir: 1, turns: 1.5, anywhere: true, sound: 'rewind', tickEvery: 0.22, focus: ['cassette'], zoom: { margin: 1.5 },
+      onProgress(p, ctx, acc) {
+        const { cassette: tape } = ctx.nodes, h = tape.userData.hubs;
+        h.r0 ??= [h.L.rotation.y, h.R.rotation.y];
+        h.L.rotation.y = h.r0[0] - acc; h.R.rotation.y = h.r0[1] - acc;
         const loop = tape.userData.loop, k = Math.max(0.001, 1 - p);
         loop.scale.set(0.6 + 0.4 * k, 1, k);
       },
