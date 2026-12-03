@@ -149,6 +149,7 @@ export default {
   memory: { name: 'Pocket Console', note: 'Remember when two AA batteries meant hours of adventure?' },   // the workshop journal's page for it
   // an elevated, almost top-down workbench view (a little lower on tall screens)
   view: { az: 0, pol: 0.42, polPortrait: 0.36 },
+  slotRings: true,   // the first level rings every empty spot a part goes, from the start of each step
 
   build(E, fixed) {
     const root = new THREE.Group();
@@ -315,8 +316,10 @@ export default {
   steps: [
     { t: 'tool', tool: 'driver', at: ['screwL', 'screwR'], mode: 'out', dish: 'dish', focus: ['face', 'body', 'driver', 'dish'] },
     // the player lifts the shell off and lays it face down beside the board (above it on tall screens)
-    { t: 'move', item: 'face', open: true, to: shellOpen, focus: (ctx, E) => ['face', 'body', ...openArea(ctx, E)] },
-    { t: 'place', items: ['btnA', 'btnB'], slots: ['slotA', 'slotB'], focus: ['face', 'body', 'btnA', 'btnB'] },
+    // then the two trade places, so the shell (where the buttons go) takes the middle of the mat while the board
+    // waits at the side; once both buttons are in they trade back for the work on the board
+    { t: 'move', item: 'face', open: true, to: shellOpen, focus: (ctx, E) => ['face', 'body', ...openArea(ctx, E)], after: (ctx, E) => swap(ctx, E, true) },
+    { t: 'place', items: ['btnA', 'btnB'], slots: ['slotA', 'slotB'], focus: ['face', 'btnA', 'btnB', 'body'], after: (ctx, E) => swap(ctx, E, false) },
     {
       t: 'pull', item: 'plugR', dir: [0, 0, 1], dist: 0.26, rest: [-0.2, 0.23, 0.26], restRot: [0, 0.3, 0], focus: ['body', 'plugR'], zoom: { margin: 1.25 },
       after: (ctx, E) => { ctx.loose.add('plugR'); ctx.home.plugR = homeOf(ctx, ctx.nodes.plugR); screenOff(ctx); },
@@ -361,6 +364,20 @@ function shellOpen(ctx, E) {
   const tall = ctx.openTall = E.portrait;
   return tall ? { parent: ctx.nodes.main, pos: V(0, 0.22, -2.6), quat: Q(-Math.PI, 0, 0) }
     : { parent: ctx.nodes.main, pos: V(-1.62, 0.22, 0), quat: Q(0, 0, Math.PI) };
+}
+// the board and the opened shell trade places (on: the shell to the middle, the board to the open spot; off: back
+// again). The shell arcs over the board, which slides along the mat, so the two never pass through each other.
+async function swap(ctx, E, on) {
+  const { body, face } = ctx.nodes;
+  const spot = (ctx.openTall ?? E.portrait) ? V(0, 0, -2.6) : V(-1.62, 0, 0);
+  if (on) ctx.faceOpenAt = face.position.clone();
+  const faceTo = on ? V(0, face.position.y, 0) : ctx.faceOpenAt, bodyTo = on ? spot : V(0, 0, 0);
+  sfx.slide();
+  await Promise.all([
+    E.move(body, { pos: bodyTo, dur: 0.5, ez: ease.inOut }),
+    E.move(face, { pos: faceTo, dur: 0.55, arc: 0.55, ez: ease.inOut }),
+  ]);
+  sfx.drop();
 }
 // the open spot's corners, so the camera frames it before the shell gets there
 function openArea(ctx, E) {

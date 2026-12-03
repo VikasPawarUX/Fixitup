@@ -17,6 +17,7 @@ import { V, ease } from './engine.js';
 import { sfx } from './sfx.js';
 import { spinGuide } from './spin.js';
 import { ripple } from './ripple.js';
+import { slotRings } from './slotring.js';
 
 const LIFT = 0.42;
 const Q = (x = 0, y = 0, z = 0) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z));
@@ -61,6 +62,7 @@ export class Repair {
     this.spinEnd?.();
     this.wipeEnd?.();
     this.sliceEnd?.();
+    this._spotsEnd();
     this.E.handler = null; this.E.frozen = false;
     this.E.unglowAll(); this.E.setDim(false);
     this.E.outline.assistOn = false;
@@ -72,13 +74,16 @@ export class Repair {
     this.E.outline.assistOn = true;                  // the view may turn a little to show a hidden part
     // let the tools finish sliding onto the mat before the first one lights up
     while ([...this.ctx.loose].some(k => this.n(k)?.userData.busy)) { await this.E.wait(0.05); if (this.dead) return; }
-    for (const s of this.level.steps) {
+    const steps = this.level.steps;
+    for (let i = 0; i < steps.length; i++) {
+      const s = steps[i];
       if (this.dead) return;
-      this.step = s;
+      this.step = s; this.nextStep = steps[i + 1];
       this._focus(s);
       if (s.before) await s.before(this.ctx, this.E, this);
       if (this.dead) return;
       await this[s.t](s);
+      this._spotsEnd();
       if (this.dead) return;
       this._setHint(null);
       this.E.setDim(false);
@@ -111,6 +116,30 @@ export class Repair {
     if (this.hintShown) { this.hintShown = false; this.hooks.hint?.(null); }
   }
   _acted() { this._calm(); this.idle = 0; if (this.hintShown) { this.hintShown = false; this.hooks.hint?.(null); } }
+  // A press that was not the step's action: a part grabbed out of turn, or a press on the object away from the part
+  // that glows. The hand shows the step's real action at once (the same demonstration the idle wait brings), and
+  // goes as soon as the next press starts. A press on the empty mat around the object is no mistake and shows nothing.
+  _miss(p, grabbed = false) {
+    if (this.dead || !this.hintSpec) return;
+    if (!grabbed) {
+      const E = this.E;
+      E.ray.setFromCamera(E._ndc(p.x, p.y), E.cam);
+      if (!E.ray.intersectObject(this.ctx.root, true).some(h => h.object.isMesh && h.object.visible && !h.object.userData.fx)) return;
+    }
+    this.idle = 0; this.hintShown = true; this.hooks.hint?.(this.hintSpec);
+  }
+  // levels that ask for it (the first one) ring every empty spot a part has to go from the start of the step;
+  // r is taken from the part that goes there, so the ring sits just round its outline (a big cover gets a modest
+  // ring at its centre)
+  _spots(list) {
+    if (!this.level.slotRings || this.dead) return;
+    const box = new THREE.Box3(), size = V();
+    this.spotRings = slotRings(this.E, list.map(({ pos, part }) => {
+      box.setFromObject(part); box.getSize(size);
+      return { pos, r: Math.min(Math.max(size.x, size.z) * 0.55, 0.42) };
+    }));
+  }
+  _spotsEnd() { this.spotRings?.remove(); this.spotRings = null; }
   _clearGuides() { this.guideH?.remove(); this.guideH = null; for (const g of this.ghosts ?? []) g.remove(); this.ghosts = []; }
 
   // ---------- grab helpers ----------
@@ -165,6 +194,7 @@ export class Repair {
     return new Promise(resolve => {
       // the part has reached its target: dropped there, or (seat) carried onto it
       const land = (d, held) => {
+        this.spotRings?.show(false);
         E.updaters.delete(d.up);
         this.drag = null;
         this._clearGuides();
@@ -181,14 +211,16 @@ export class Repair {
           this._acted();
           const cands = [...this._atHome(), ...extra.map(k => this.n(k)).filter(o => o && !o.userData.busy)];
           const o = E.pick(p.x, p.y, cands);
-          if (!o) return;
+          if (!o) { this._miss(p); return; }
           const d = this.drag = this._lift(o, p);
           E.frozen = true;
           d.ok = correct(o);
           d.targets = d.ok ? targets(o) : [];
           E.glow(o, false);
           this.ghosts = [];
+          if (!d.ok) this._miss(p, true);              // the wrong part: it can be carried about, but the hand shows the right one
           if (d.ok) {
+            this.spotRings?.show(true);
             for (const t of d.targets) if (t.ghost) { t.gh = E.ghost(t.ghost.src ?? o, t.ghost.parent, t.ghost); this.ghosts.push(t.gh); }
             const near = () => d.targets.reduce((b, t) => (!b || t.pos().distanceToSquared(o.position) < b.pos().distanceToSquared(o.position) ? t : b), null);
             if (d.targets.length) this.guideH = E.guide(() => near().pos(), () => o.position);
@@ -219,6 +251,7 @@ export class Repair {
         up: async () => {
           const d = this.drag; if (!d) return;
           if (d.ok && d.hot) { land(d, false); return; }
+          this.spotRings?.show(false);
           E.updaters.delete(d.up);
           this.drag = null;
           this._clearGuides();
@@ -247,6 +280,7 @@ export class Repair {
   // ---------- step types ----------
   async place(s) {
     const slots = s.slots.map(k => ({ key: k, ...this.ctx.slots[k] }));
+    this._spots(slots.map((sl, i) => ({ pos: () => sl.parent.localToWorld(sl.pos.clone()), part: sl.src ?? this.n(s.items[i] ?? s.items[0]) })));
     while (slots.some(sl => !sl.filled)) {
       const { obj, target } = await this._dragStep({
         items: s.items,
@@ -257,6 +291,7 @@ export class Repair {
       });
       if (this.dead) return;
       target.sl.filled = true;
+      this.spotRings?.drop(slots.indexOf(target.sl));
       obj.userData.done = true;
       obj.userData.frameBox = null;
       this.ctx.loose.delete(obj.name);
@@ -269,10 +304,24 @@ export class Repair {
   // grab a part of the object itself and set it down at its ghost (open or close a casing / cover)
   async move(s) {
     const o = this.n(s.item), slot = typeof s.to === 'function' ? s.to(this.ctx, this.E) : this.ctx.slots[s.to];
-    const { obj } = await this._dragStep({
+    const drag = this._dragStep({
       items: [s.item], extra: [s.item],
       targets: () => [{ pos: () => slot.parent.localToWorld(slot.pos.clone()), ghost: { src: o, parent: slot.parent, pos: slot.pos, quat: slot.quat }, px: 90 }],
     });
+    // a cover whose last screw just came out (and has lifted free): the hand shows it being drawn aside right
+    // away, with no idle wait; it goes as soon as the player touches the screen
+    // (a finger still down from the last turn: as soon as it lifts)
+    if (this.loosened === o) {
+      this.loosened = null;
+      const E = this.E, spec = this.hintSpec;
+      const show = () => {
+        if (this.dead || this.drag || this.hintSpec !== spec || this.hintShown) return true;
+        if (E.pointerId !== null) return false;
+        this.idle = 0; this.hintShown = true; this.hooks.hint?.(spec); return true;
+      };
+      if (!show()) { const w = () => { if (show()) E.updaters.delete(w); }; E.updaters.add(w); }
+    }
+    const { obj } = await drag;
     if (this.dead) return;
     s.open ? sfx.open() : sfx.close();
     await this.snapInto(obj, slot, { dur: 0.32, arc: 0.35, sound: false });
@@ -379,7 +428,35 @@ export class Repair {
     this._setHint(null);
     E.handler = null;
     E.frozen = false;
-    await this.home(driver, 0.32);
+    // the last screw out: the panel they held comes loose and rises a little while the driver goes home
+    const lastOut = out && this.n(s.at.at(-1));
+    await Promise.all([this.home(driver, 0.32), lastOut && this._loosen(this.nextStep, lastOut)]);
+  }
+
+  // A panel freed by its screws lifts a touch off the body (along the way the screws came out), leaving a clear gap,
+  // and waits there, outlined, for the player to take it away. Only for a next step that moves or pulls it.
+  async _loosen(next, screw) {
+    if (!next || (next.t !== 'move' && next.t !== 'pull')) return;
+    const E = this.E, o = this.n(next.item);
+    if (!o?.parent) return;
+    this.loosened = o;                               // the next step shows its hand at once (see move)
+    const sp = screw.userData.parent0, a = screw.userData.inPos, b = screw.userData.outPos;
+    const up = sp && a && b ? sp.localToWorld(b.clone()).sub(sp.localToWorld(a.clone())).normalize() : V(0, 1, 0);
+    if (!(up.lengthSq() > 0.5)) up.set(0, 1, 0);
+    const size = E.bounds([o]).getSize(V()).length();
+    const gap = Math.min(0.12, Math.max(0.05, size * 0.036));
+    const w0 = o.getWorldPosition(V()), to = o.parent.worldToLocal(w0.clone().addScaledVector(up, gap));
+    // and tips a touch, its edge nearest the camera up the most, so the gap under it shows from where the player looks
+    const toCam = E.cam.position.clone().sub(w0); toCam.addScaledVector(up, -toCam.dot(up));
+    let quat;
+    if (toCam.lengthSq() > 1e-6) {
+      const axis = toCam.normalize().cross(up).normalize();
+      const pq = o.parent.getWorldQuaternion(new THREE.Quaternion());
+      const wq = new THREE.Quaternion().setFromAxisAngle(axis, 0.09).multiply(o.getWorldQuaternion(new THREE.Quaternion()));
+      quat = pq.invert().multiply(wq);
+    }
+    sfx.pick();
+    await E.move(o, { pos: to, quat, dur: 0.45, ez: ease.out });
   }
 
   pull(s) {
@@ -399,7 +476,7 @@ export class Repair {
       E.handler = {
         down: p => {
           this._acted();
-          if (!E.pick(p.x, p.y, [o])) return;
+          if (!E.pick(p.x, p.y, [o])) { this._miss(p); return; }
           E.frozen = true;
           E.glow(o, false);
           sfx.pick();
@@ -444,16 +521,18 @@ export class Repair {
     E.glow(o, true);
     const trayPos = () => tray.localToWorld(V(...(s.at ?? [0, 0.12, 0])));
     this._setHint({ kind: 'drag', from: () => E.toScreen(o.getWorldPosition(V())), to: () => E.toScreen(trayPos()) });
+    this._spots([{ pos: trayPos, part: o }]);
     return new Promise(resolve => {
       let d = null;
       E.handler = {
         down: p => {
           this._acted();
-          if (!E.pick(p.x, p.y, [o])) return;
+          if (!E.pick(p.x, p.y, [o])) { this._miss(p); return; }
           E.glow(o, false);
           E.frozen = true;
           d = this._lift(o, p);
           d.start = o.getWorldPosition(V());
+          this.spotRings?.show(true);
           d.up = dt => { o.position.lerp(d.want.clone().addScaledVector(d.off, d.offK *= Math.exp(-dt * 9)), 1 - Math.exp(-dt * 20)); };
           E.updaters.add(d.up);
           this.guideH = E.guide(trayPos, () => o.getWorldPosition(V()));
@@ -465,7 +544,7 @@ export class Repair {
           if (Math.hypot(s1.x - s0.x, s1.y - s0.y) > (E.mobile ? 70 : 60)) {
             E.updaters.delete(d.up); d = null;
             E.handler = null; E.frozen = false;
-            this._clearGuides();
+            this._clearGuides(); this._spotsEnd();
             (async () => {
               sfx.whoosh();
               E.raise(o, false);
@@ -481,6 +560,7 @@ export class Repair {
         up: async () => {
           if (!d) return;
           E.updaters.delete(d.up); E.frozen = false;
+          this.spotRings?.show(false);
           const origin = d.origin; d = null;
           this._clearGuides();
           sfx.back();
@@ -499,7 +579,7 @@ export class Repair {
       E.handler = {
         down: async p => {
           this._acted();
-          if (!E.pick(p.x, p.y, [o], E.mobile ? 54 : 40)) return;
+          if (!E.pick(p.x, p.y, [o], E.mobile ? 54 : 40)) { this._miss(p); return; }
           E.handler = null;
           E.glow(o, false);
           sfx.press();
@@ -517,18 +597,32 @@ export class Repair {
     });
   }
 
+  // Cleaning. Once the cloth is in hand (or the finger is on the object, with no cloth), a faint hand rubs to and
+  // fro over the dirt still left; it goes as soon as the rubbing counts and
+  // comes back if the rubbing stops for 3 s before it is clean. Every stroke over the dirt thins it at once.
   rub(s) {
     const E = this.E, o = this.n(s.item), tool = s.tool && this.n(s.tool);
     const dirt = s.dirt.map(k => this.n(k));
     const need = s.px ?? 900;
-    let done = 0, last = null, d = null, lastSound = 0, wipe = null;
-    this.wipeEnd = () => { wipe?.stop(); wipe = null; };     // leaving mid-rub silences the cloth
+    let done = 0, last = null, d = null, lastSound = 0, wipe = null, still = 0, on = false;
+    const hint = { kind: 'rub', soft: true, from: () => E.toScreen(E.bounds(dirt.filter(m => m.visible)).getCenter(V())) };
+    const showHand = () => { this.idle = 0; this.hintShown = true; this.hooks.hint?.(hint); };
+    const hideHand = () => { if (this.hintShown) { this.hintShown = false; this.hooks.hint?.(null); } };
+    const watch = dt => {                                   // holding on without rubbing: the hand shows how again
+      if (!d) return;
+      still += dt;
+      if (still > 3 && !this.hintShown) showHand();
+    };
+    const ready = () => { still = 0; showHand(); E.updaters.add(watch); };
+    const unready = () => E.updaters.delete(watch);
+    this.wipeEnd = () => { wipe?.stop(); wipe = null; unready(); if (d?.up) E.updaters.delete(d.up); };     // leaving mid-rub silences the cloth and lets it go
     E.glow(tool ?? o, true);
-    this._setHint({ kind: 'rub', from: () => E.toScreen(E.bounds(dirt).getCenter(V())) });
+    this._setHint(hint);
     return new Promise(resolve => {
       const finish = async () => {
         E.handler = null; E.frozen = false;
         wipe?.stop(); wipe = null;
+        unready(); hideHand();
         if (d?.up) E.updaters.delete(d.up);
         d = null;
         if (tool) E.glow(o, false);
@@ -543,23 +637,28 @@ export class Repair {
         down: p => {
           this._acted();
           if (tool) {
-            if (!E.pick(p.x, p.y, [tool, o, ...dirt])) return;
+            if (d || tool.userData.busy) return;          // still on its way back to the bench from the last go
+            if (!E.pick(p.x, p.y, [tool, o, ...dirt])) { this._miss(p); return; }
             E.glow(tool, false); E.glow(o, true);        // tool in hand: now the thing to clean lights up
-            d = this._lift(tool, p);
-            d.up = dt => tool.position.lerp(d.want, 1 - Math.exp(-dt * 24));
+            const g = d = this._lift(tool, p);
+            g.up = dt => tool.position.lerp(g.want, 1 - Math.exp(-dt * 24));
             E.updaters.add(d.up);
-          } else if (!E.pick(p.x, p.y, [o, ...dirt])) return;
+          } else if (!E.pick(p.x, p.y, [o, ...dirt])) { this._miss(p); return; }
           else d = {};
           E.frozen = true;
-          last = p;
+          last = p; on = !!E.pick(p.x, p.y, [o, ...dirt], 60);
+          ready();
         },
         move: p => {
           if (!d) return;
           if (tool) this._follow(d, p);
           const step = Math.hypot(p.x - last.x, p.y - last.y);
           last = p;
-          if (!E.pick(p.x, p.y, [o, ...dirt], 60)) return;
+          // only strokes made over the dirt count: the way there (carrying the cloth across) cleans nothing
+          const was = on; on = !!E.pick(p.x, p.y, [o, ...dirt], 60);
+          if (!on || !was) return;
           done += step;
+          if (step > 0.5) { still = 0; if (this.hintShown && done > 40) hideHand(); }   // really rubbing now
           const k = Math.min(1, done / need);
           for (const m of dirt) { m.material.opacity = (m.userData.op0 ??= m.material.opacity) * (1 - k); }
           s.onProgress?.(k, this.ctx);
@@ -573,8 +672,9 @@ export class Repair {
           if (!d) return;
           E.frozen = false;
           wipe?.stop(); wipe = null;
-          if (tool) { E.updaters.delete(d.up); E.glow(o, false); await this.home(tool); E.glow(tool, true); }
-          d = null;
+          unready(); hideHand();
+          const g = d; d = null;                          // let go at once: a new grab may come before the cloth is home
+          if (tool) { E.updaters.delete(g.up); E.glow(o, false); await this.home(tool); if (!d && !this.dead) E.glow(tool, true); }
         },
       };
     });
@@ -590,28 +690,54 @@ export class Repair {
     const at = k => A().lerp(B(), k);
     const cutQ = () => it.getWorldQuaternion(new THREE.Quaternion()).multiply(Q(...(s.cutRot ?? [0, 0, 0])));
     let prog = 0, d = null, cutting = false, slit = null, lastT = 0, done = false, picked = false;
-    // the guide: small flat ivory dashes printed along the line, shown while the tool is in hand; cut ones go
-    const N = s.dashes ?? 18, gmat = new THREE.MeshBasicMaterial({ color: 0xfff4da, transparent: true, opacity: 0, depthWrite: false });
+    // the guide: bold bright-white dots printed along the line (each on a dark rim, so it reads on pale paper),
+    // gently pulsing from the start, brighter while the tool is in hand; each dash fades as the cut passes it
+    const N = s.dashes ?? 24;
     const guide = new THREE.Group(); guide.userData.noBounds = true;
     const a0 = V(...s.from), a1 = V(...s.to), len = a0.distanceTo(a1), dir = a1.clone().sub(a0).normalize();
+    const r = Math.min(0.021, len / N * 0.27);                      // round dots, each on a slightly larger darker one
+    const dashGeo = new THREE.CircleGeometry(r, 20).rotateX(-Math.PI / 2);
+    const edgeGeo = new THREE.CircleGeometry(r * 1.38, 20).rotateX(-Math.PI / 2);
     const dashes = [];
     for (let i = 0; i < N; i++) {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(len / N * 0.5, 0.028).rotateX(-Math.PI / 2), gmat);
-      m.position.copy(a0).lerp(a1, (i + 0.5) / N).add(V(0, 0.004, 0));
-      m.rotation.y = -Math.atan2(dir.z, dir.x);
-      m.userData.fx = true; m.raycast = () => {}; m.renderOrder = 3;
-      guide.add(m); dashes.push(m);
+      const g = new THREE.Group();
+      g.position.copy(a0).lerp(a1, (i + 0.5) / N).add(V(0, 0.004, 0));
+      g.rotation.y = -Math.atan2(dir.z, dir.x);
+      const edge = new THREE.Mesh(edgeGeo, new THREE.MeshBasicMaterial({ color: 0x3a2c20, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
+      const dash = new THREE.Mesh(dashGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
+      dash.position.y = 0.0008;
+      for (const m of [edge, dash]) { m.userData.fx = true; m.raycast = () => {}; m.renderOrder = 3; g.add(m); }
+      g.userData.cut = 0;
+      guide.add(g); dashes.push(g);
     }
     it.add(guide);
-    let show = 0, want = 0;
-    const fade = dt => { show += (want - show) * (1 - Math.exp(-dt * 10)); gmat.opacity = show * (0.7 + 0.25 * Math.sin(E.time * 4)); };
+    let show = 0, want = 0.8;
+    const fade = dt => {
+      show += (want - show) * (1 - Math.exp(-dt * 8));
+      const beat = 0.5 + 0.5 * Math.sin(E.time * 4.2);
+      dashes.forEach((g, i) => {
+        const gone = (i + 0.5) / N <= prog ? 1 : 0;                  // cut past: it fades away over a moment
+        g.userData.cut += (gone - g.userData.cut) * (1 - Math.exp(-dt * 7));
+        const a = show * (0.72 + 0.28 * beat) * (1 - g.userData.cut);
+        g.children[0].material.opacity = a * 0.6; g.children[1].material.opacity = Math.min(1, a * 1.15);
+        g.scale.setScalar(1 + 0.08 * beat * show);
+        g.visible = a > 0.01;
+      });
+    };
     E.updaters.add(fade);
     const end = this.sliceEnd = () => {
-      E.updaters.delete(fade); slit?.stop(); slit = null;
+      E.updaters.delete(fade); E.updaters.delete(watch); slit?.stop(); slit = null;
       if (d?.up) E.updaters.delete(d.up);
-      guide.removeFromParent(); for (const m of dashes) m.geometry.dispose(); gmat.dispose();
+      guide.removeFromParent(); dashGeo.dispose(); edgeGeo.dispose();
+      for (const g of dashes) for (const m of g.children) m.material.dispose();
       if (this.sliceEnd === end) this.sliceEnd = null;
     };
+    // the hand: once the tool is in hand it shows the cut along the line from where it has reached, goes as soon as
+    // the cut really moves on, and comes back if the cutting stalls for 3 s
+    let still = 0, from = 0;
+    const showHand = () => { from = prog; this.idle = 0; this.hintShown = true; this.hooks.hint?.(hint()); };
+    const hideHand = () => { if (this.hintShown) { this.hintShown = false; this.hooks.hint?.(null); } };
+    const watch = dt => { if (!d || done) return; still += dt; if (still > 3 && !this.hintShown) showHand(); };
     E.glow(tool, true);
     const hint = () => (picked ? { kind: 'drag', from: () => E.toScreen(at(prog)), to: () => E.toScreen(B()) } : { kind: 'drag', from: () => E.toScreen(E.bounds([tool]).getCenter(V())), to: () => E.toScreen(A()) });
     this._setHint(hint());
@@ -619,10 +745,12 @@ export class Repair {
       E.handler = {
         down: p => {
           this._acted();
-          if (d || !E.pick(p.x, p.y, [tool], E.mobile ? 50 : 36)) return;
+          if (d) return;
+          if (!E.pick(p.x, p.y, [tool], E.mobile ? 50 : 36)) { this._miss(p); return; }
           d = this._lift(tool, p);
           E.frozen = true; E.glow(tool, false);
           want = 1; picked = true; this._setHint(hint());
+          still = 0; showHand(); E.updaters.add(watch);
           const held = tool.userData.held ? tool.userData.held.clone() : tool.quaternion.clone();
           d.up = dt => {
             const k = 1 - Math.exp(-dt * 22);
@@ -639,20 +767,23 @@ export class Repair {
           const a = A(), b = B(), ab = b.clone().sub(a), g = E.groundAt(p.x, hy, a.y);
           const t = Math.max(0, Math.min(1, V(g.x - a.x, 0, g.z - a.z).dot(V(ab.x, 0, ab.z)) / Math.max(1e-6, ab.x * ab.x + ab.z * ab.z)));
           const ps = E.toScreen(at(t));
-          const near = Math.hypot(ps.x - p.x, ps.y - hy) < (E.mobile ? 80 : 62);
-          // it takes up the cut where it has reached (never skipping ahead), and loses it if the hand wanders off
-          cutting = near && t > prog - 0.12 && t < prog + 0.28;
+          // forgiving: a wide band round the line (wider still once cutting, so a wobble does not lose it), and the
+          // hand may run a good way ahead of the cut; it takes the cut up from where it has reached, never skipping
+          const reach = (E.mobile ? 110 : 85) * (cutting ? 1.4 : 1);
+          const near = Math.hypot(ps.x - p.x, ps.y - hy) < reach;
+          cutting = near && t > prog - 0.2 && t < prog + 0.45;
           if (!cutting) { slit?.set(0); return; }
           if (t > prog) {
             const step = t - prog; prog = t;
             const dt = Math.max(1 / 120, E.time - lastT); lastT = E.time;
             slit ??= sfx.slit();
             slit?.set(step * len * E.view.ppu / dt / (E.mobile ? 900 : 1200));
-            dashes.forEach((m, i) => { m.visible = (i + 0.5) / N > prog; });
             s.onProgress?.(prog, this.ctx);
+            still = 0;
+            if (this.hintShown && prog - from > 0.06) hideHand();    // really cutting now
           }
           if (prog >= 0.97) {
-            done = true; prog = 1; s.onProgress?.(1, this.ctx);
+            done = true; prog = 1; s.onProgress?.(1, this.ctx); hideHand();
             E.handler = null; E.frozen = false;
             sfx.slitDone();
             E.updaters.delete(d.up); d = null;
@@ -664,7 +795,8 @@ export class Repair {
         up: async () => {
           if (!d) return;
           E.updaters.delete(d.up); d = null; cutting = false;
-          E.frozen = false; want = 0;
+          E.frozen = false; want = 0.8;
+          E.updaters.delete(watch); hideHand();
           slit?.stop(); slit = null;
           await this.home(tool);
           if (!done) E.glow(tool, true);
@@ -688,7 +820,7 @@ export class Repair {
       };
       E.updaters.add(up);
       E.handler = {
-        down: p => { this._acted(); if (E.pick(p.x, p.y, [o], 60)) { held = true; E.glow(o, false); s.onHold?.(true, this.ctx); } },
+        down: p => { this._acted(); if (E.pick(p.x, p.y, [o], 60)) { held = true; E.glow(o, false); s.onHold?.(true, this.ctx); } else this._miss(p); },
         up: () => { if (held) { held = false; s.onHold?.(false, this.ctx); E.glow(o, true); } },
       };
     });
@@ -723,7 +855,7 @@ export class Repair {
       E.handler = {
         down: p => {
           this._acted();
-          if (!s.anywhere && !E.pick(p.x, p.y, [grab, o], E.mobile ? 60 : 46)) return;
+          if (!s.anywhere && !E.pick(p.x, p.y, [grab, o], E.mobile ? 60 : 46)) { this._miss(p); return; }
           const c = center();
           d = { c, a: Math.atan2(p.y - c.y, p.x - c.x) };
           E.frozen = true; E.glow(grab, false); sfx.pick();
@@ -770,7 +902,7 @@ export class Repair {
     this._setHint({ kind: 'drag', from: () => { const p = c(); return { x: p.x - 60, y: p.y }; }, to: () => { const p = c(); return { x: p.x + 60, y: p.y }; } });
     return new Promise(resolve => {
       E.handler = {
-        down: p => { this._acted(); if (!E.pick(p.x, p.y, [o])) return; d = { p0: p }; E.frozen = true; E.glow(o, false); sfx.pick(); },
+        down: p => { this._acted(); if (!E.pick(p.x, p.y, [o])) { this._miss(p); return; } d = { p0: p }; E.frozen = true; E.glow(o, false); sfx.pick(); },
         move: p => {
           if (!d) return;
           const dx = p.x - d.p0.x, k = Math.max(-1, Math.min(1, dx / 160));

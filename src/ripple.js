@@ -42,3 +42,4 @@ export function ripple(E, o) {
   a.onfinish = a.oncancel = () => el.remove();
   return () => a.cancel();
 }
+

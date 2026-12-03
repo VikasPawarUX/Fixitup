@@ -67,8 +67,14 @@ button:focus-visible { outline: 2px dashed var(--ink); outline-offset: 4px; }
 #logo { width: min(58vw, 600px); aspect-ratio: 1600 / 520; opacity: 0; transition: opacity .35s; }
 #logo.on { opacity: 1; }
 @media (orientation: portrait) { #logo { width: min(88vw, 480px); } }
-#loading .spin { width: 38px; height: 38px; color: #f1e7cf; animation: spin 1.6s linear infinite; }   /* a turning gear */
+/* a turning gear: the spin is on an HTML wrapper (not the svg), so the browser turns it off the main thread and it
+   keeps going while the game is busy loading */
+#loading .cog { display: block; width: 38px; height: 38px; animation: turn 1.6s linear infinite; will-change: transform; }
+#loading .spin { display: block; width: 38px; height: 38px; color: #f1e7cf; }
+#loading .gear { display: grid; place-items: center; }
+@keyframes turn { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 @keyframes spin { to { rotate: 360deg; } }
+@media (prefers-reduced-motion: reduce) { #loading .cog { animation-duration: 4s; } }
 
 /* ---------- contextual Refix: a note that appears over a repaired object when it is tapped ---------- */
 #refix { pointer-events: auto; position: absolute; left: 0; top: 0; translate: -50% -100%; rotate: -3deg; display: inline-flex; gap: 6px; padding: 6px 16px 8px 12px; font-size: 21px; line-height: 1; animation: noteIn .35s cubic-bezier(.2, 1.5, .4, 1); }
@@ -115,11 +121,22 @@ body.phonesNote #hSet { opacity: 0; pointer-events: none; }
 .row svg { width: 30px; height: 30px; flex: none; }
 .row[aria-checked="false"] span { opacity: .55; text-decoration: line-through 2px; }
 .row:active svg { transform: scale(.9); }
-/* the language: the globe, then the language's own name, picked from the system list */
+/* the language: the globe, then the language's own name on a dashed line; it opens a second little note on top */
 .row.lang { position: relative; }
-.row.lang select { appearance: none; -webkit-appearance: none; flex: 1; min-width: 0; font: inherit; font-size: 19px; color: inherit; background: none; border: 0; border-bottom: 2px dashed rgba(74, 51, 36, .45); border-radius: 0; padding: 0 18px 2px 0; cursor: pointer; text-overflow: ellipsis; }
-.row.lang select:focus-visible { outline: 2px dashed var(--ink); outline-offset: 4px; }
-.row.lang .chev { position: absolute; right: 2px; top: 50%; width: 14px; height: 14px; translate: 0 -40%; pointer-events: none; }
+.row.lang .val { flex: 1; min-width: 0; font-size: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 18px 2px 0; border-bottom: 2px dashed rgba(74, 51, 36, .45); }
+.row.lang .chev { position: absolute; right: 4px; top: 50%; width: 14px; height: 14px; translate: 0 -40%; pointer-events: none; }
+#langPick { position: absolute; inset: 0; z-index: 11; display: grid; place-items: center; background: rgba(40, 20, 8, .18); }
+#langPick .sheet { width: min(270px, 86vw); max-height: calc(100% - 32px); padding: 20px 14px 16px; rotate: 1.2deg; display: block; animation: noteIn .3s cubic-bezier(.2, 1.5, .4, 1); }
+#langList { position: relative; isolation: isolate; list-style: none; margin: 0; padding: 0; max-height: calc(100dvh - 80px); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+#langList button { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 10px 6px 8px; font-size: 21px; line-height: 1.15; text-align: left; }
+#langList button svg { width: 22px; height: 22px; flex: none; visibility: hidden; }
+#langList button[aria-selected="true"] svg { visibility: visible; }
+/* a stroke of yellow marker under the one being pointed at, as on the settings title */
+#langList button::before { content: ""; position: absolute; left: 34px; right: 6px; top: 22%; bottom: 14%; z-index: -1; background: var(--marker); opacity: 0; border-radius: 3px 10px 4px 9px; rotate: -1deg; transition: opacity .12s; }
+#langList button:hover::before, #langList button:focus-visible::before { opacity: .45; }
+#langList button[aria-selected="true"]::before { opacity: .7; }
+#langList button:focus-visible { outline: none; }
+#langList button:active { transform: translateY(1px); }
 #setDone { pointer-events: auto; align-self: center; margin-top: 8px; padding: 6px 26px 10px; font-size: 24px; line-height: 1; rotate: 2deg; }
 #setDone > span:not(.paper) { position: relative; }
 #setDone:active { transform: translateY(2px) scale(.95); }
@@ -143,7 +160,7 @@ body.phonesNote #hSet { opacity: 0; pointer-events: none; }
 </svg>
 <style>/* states reach into the <use> copies through inherited custom properties */ .tick { opacity: var(--tick, 1); transition: opacity .12s; } .row[aria-checked="false"] { --tick: 0; }</style>
 
-<div id="loading"><canvas id="logo" width="1600" height="520" role="img" aria-label="Fix It Up!"></canvas><svg class="spin" viewBox="0 0 100 100" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M83.2,42.7 L93.7,44.5 L93.7,55.5 L83.2,57.3 L78.6,68.3 L84.8,77.0 L77.0,84.8 L68.3,78.6 L57.3,83.2 L55.5,93.7 L44.5,93.7 L42.7,83.2 L31.7,78.6 L23.0,84.8 L15.2,77.0 L21.4,68.3 L16.8,57.3 L6.3,55.5 L6.3,44.5 L16.8,42.7 L21.4,31.7 L15.2,23.0 L23.0,15.2 L31.7,21.4 L42.7,16.8 L44.5,6.3 L55.5,6.3 L57.3,16.8 L68.3,21.4 L77.0,15.2 L84.8,23.0 L78.6,31.7 Z M50,36 A14,14 0 1,0 50.01,36 Z"/></svg></div>
+<div id="loading"><canvas id="logo" width="1600" height="520" role="img" aria-label="Fix It Up!"></canvas><span class="gear" aria-hidden="true"><span class="cog"><svg class="spin" viewBox="0 0 100 100" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M83.2,42.7 L93.7,44.5 L93.7,55.5 L83.2,57.3 L78.6,68.3 L84.8,77.0 L77.0,84.8 L68.3,78.6 L57.3,83.2 L55.5,93.7 L44.5,93.7 L42.7,83.2 L31.7,78.6 L23.0,84.8 L15.2,77.0 L21.4,68.3 L16.8,57.3 L6.3,55.5 L6.3,44.5 L16.8,42.7 L21.4,31.7 L15.2,23.0 L23.0,15.2 L31.7,21.4 L42.7,16.8 L44.5,6.3 L55.5,6.3 L57.3,16.8 L68.3,21.4 L77.0,15.2 L84.8,23.0 L78.6,31.7 Z M50,36 A14,14 0 1,0 50.01,36 Z"/></svg></span></span></div>
 <script type="module">
   // paint the splash's logo as soon as the handwriting font is in, long before the workshop is ready
   import { paintLogo } from './src/logo.js';
@@ -174,9 +191,10 @@ body.phonesNote #hSet { opacity: 0; pointer-events: none; }
     <h2><span data-i18n="ui.settings">Settings</span><svg><use href="#i-under"/></svg></h2>
     <button class="row" id="sMusic" role="switch" aria-checked="true"><svg><use href="#i-box"/></svg><span data-i18n="ui.music">Music</span></button>
     <button class="row" id="sSfx" role="switch" aria-checked="true"><svg><use href="#i-box"/></svg><span data-i18n="ui.sounds">Sounds</span></button>
-    <label class="row lang"><svg aria-hidden="true"><use href="#i-globe"/></svg><select id="sLang" aria-label="Language" data-i18n-aria="ui.language"></select><svg class="chev" viewBox="0 0 14 14" aria-hidden="true"><path class="ink" d="M2.5 5 L7 9.6 L11.6 4.8"/></svg></label>
+    <button class="row lang" id="sLang" aria-haspopup="listbox" aria-expanded="false" aria-label="Language" data-i18n-aria="ui.language"><svg aria-hidden="true"><use href="#i-globe"/></svg><span class="val" id="sLangName"></span><svg class="chev" viewBox="0 0 14 14" aria-hidden="true"><path class="ink" d="M2.5 5 L7 9.6 L11.6 4.8"/></svg></button>
     <button class="note" id="setDone"><span class="paper"></span><span data-i18n="ui.done">Done</span></button>
   </div>
+  <div id="langPick" class="hidden"><div class="note sheet"><span class="paper b"></span><i class="tape t"></i><ul id="langList" role="listbox" aria-label="Language" data-i18n-aria="ui.language"></ul></div></div>
 </div>
 <script type="module" src="src/main.js"></script>
 </body>

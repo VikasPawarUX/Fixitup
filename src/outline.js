@@ -24,14 +24,14 @@ const QUAD_FS = `
     if (m > 0.98) discard;                                    // on the part itself: leave its colours alone
     if (m > 0.3) { gl_FragColor = vec4(1.0, 1.0, 1.0, uFill); return; }   // a faint ghost of the covered part
     float o = 0.0, g = 0.0;
-    for (int i = 0; i < 16; i++) {
-      float a = float(i) * 0.39269908;
+    for (int i = 0; i < TAPS; i++) {
+      float a = float(i) * (6.28318531 / float(TAPS));
       vec2 d = vec2(cos(a), sin(a)) * uTexel;
       o = max(o, on(vUv + d * uPx));
       o = max(o, on(vUv + d * uPx * 0.55));
       g += on(vUv + d * (uPx + uGlow * 0.45)) + on(vUv + d * (uPx + uGlow));
     }
-    g /= 32.0;
+    g /= float(TAPS * 2);
     float edge = smoothstep(0.08, 0.6, o);
     float a = max(edge * uAlpha, g * uGlowA);
     if (a < 0.004) discard;
@@ -49,7 +49,10 @@ export class Outline {
     this.quadMat = new THREE.ShaderMaterial({
       uniforms: { tMask: { value: this.mask.texture }, uTexel: { value: new THREE.Vector2() }, uPx: { value: 3.5 }, uGlow: { value: 8 }, uAlpha: { value: 1 }, uGlowA: { value: 0.35 }, uFill: { value: 0 } },
       vertexShader: QUAD_VS, fragmentShader: QUAD_FS, transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
+      defines: { TAPS: 16 },
     });
+    this.maskScale = 1;
+    this.setQuality(E.q ?? 0);
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.quadMat);
     this.quad.frustumCulled = false;
     this.quadScene = new THREE.Scene(); this.quadScene.add(this.quad);
@@ -179,11 +182,19 @@ export class Outline {
     scene.background = bg; scene.fog = fog; R.shadowMap.autoUpdate = auto;
   }
 
+  // lighter on slower devices: fewer samples round each pixel, and a smaller mask (read in screen pixels all the same)
+  setQuality(q) {
+    const taps = [16, 12, 8, 8][q] ?? 16;
+    this.maskScale = [1, 0.75, 0.5, 0.5][q] ?? 1;
+    if (this.quadMat.defines.TAPS !== taps) { this.quadMat.defines.TAPS = taps; this.quadMat.needsUpdate = true; }
+  }
+
   render() {
     const E = this.E, R = E.r;
     if (!E.highlights.size) return;
     const w = Math.max(1, Math.round(E.w)), h = Math.max(1, Math.round(E.h));
-    if (this.mask.width !== w || this.mask.height !== h) this.mask.setSize(w, h);
+    const mw = Math.max(1, Math.round(w * this.maskScale)), mh = Math.max(1, Math.round(h * this.maskScale));
+    if (this.mask.width !== mw || this.mask.height !== mh) this.mask.setSize(mw, mh);
     this._drawMask(this.mask, E.cam, this.xray);
     // 2. outline and glow, on top of the frame
     const k = this.strength, beat = 0.5 + 0.5 * Math.sin(E.time * (3.2 + k * 1.4));

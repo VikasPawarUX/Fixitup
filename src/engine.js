@@ -35,10 +35,12 @@ export class Engine {
     this.canvas = canvas;
     this.mobile = matchMedia('(pointer: coarse)').matches;
     this.r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, stencil: true, powerPreference: 'high-performance' });
-    this.r.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+    this._quality();
+    this.r.setPixelRatio(this._dpr());
     this.r.setClearColor(0x000000, 0);
     this.r.shadowMap.enabled = true;
     this.r.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.r.shadowMap.autoUpdate = false;       // the shadows are only worked out again when something has moved (_shadows)
     // gentle filmic curve that keeps colours rich; a touch over 1 for a bright, inviting room
     this.r.toneMapping = THREE.NeutralToneMapping;
     this.r.toneMappingExposure = 1.08;
@@ -52,7 +54,7 @@ export class Engine {
     this.fill = new THREE.DirectionalLight(0xcfe2ff, 0.35);
     this.fill.position.set(8, 6, 4);
     this.sun.castShadow = true;
-    const sm = this.mobile ? 1024 : 2048;
+    const sm = this._shadowSize();
     this.sun.shadow.mapSize.set(sm, sm);
     this.sun.shadow.bias = -0.0003; this.sun.shadow.normalBias = 0.025;
     this.scene.add(this.hemi, this.sun, this.sun.target, this.fill);
@@ -97,9 +99,10 @@ export class Engine {
     document.addEventListener('visibilitychange', () => { this._last = performance.now(); });
     const loop = now => {
       requestAnimationFrame(loop);
-      const dt = Math.min(0.1, Math.max(0, (now - this._last) / 1000));
+      const raw = Math.max(0, (now - this._last) / 1000);
       this._last = now;
-      this._frame(dt);
+      this._frame(Math.min(0.1, raw));
+      this._watch(raw);                                  // judged on the real frame time, before the cap
     };
     requestAnimationFrame(loop);
   }
@@ -147,7 +150,7 @@ export class Engine {
     const w = innerWidth, h = innerHeight;
     this.w = w; this.h = h;
     this.portrait = h > w * 1.05;
-    this.r.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+    this.r.setPixelRatio(this._dpr());
     this.r.setSize(w, h, false);
     this.onResize?.();
     this._goalFromFocus();
@@ -505,10 +508,82 @@ export class Engine {
     }
     this._placeCam();
     this.afterCamera?.();
+    this._shadows();
     // the outline keeps a constant on-screen width and breathes very slightly
     this.r.render(this.scene, this.cam);
     this._renderRaised();
     this.outline.render();
+  }
+
+  // ---------- quality ----------
+  // Four steps, from full quality (0) down to what an older phone draws smoothly (3). A slower device steps down by
+  // itself (_watch) and is remembered for next time, but each visit starts one step better than the last one ended
+  // (so one bad moment, an ad playing over the game, a busy page, never sticks); ?q=0..3 sets a step by hand.
+  // A step down that does not make the game any smoother is taken back: the browser was holding the frame rate
+  // down (an embedded game page, a laptop saving battery), not the drawing, so the picture stays sharp. Each step draws fewer pixels
+  // (sharpness), samples the white outline more lightly and, at the last, uses a smaller shadow map.
+  _quality() {
+    const forced = new URLSearchParams(location.search).get('q');
+    let q = 0;
+    try { localStorage.removeItem('fixitup.q'); q = +(localStorage.getItem('fixitup.q2') || 0) - 1; } catch (_) {}
+    if (forced != null && forced !== '') { q = +forced; this.qForced = true; }
+    this.q = Math.max(0, Math.min(3, q | 0));
+    this.qWin = { n: 0, sum: 0, slow: 0, bad: 0, wait: Infinity, trial: null };   // armed by the game once loading and building are over (watchQuality)
+    this.qHold = false;                                // set while something else has the screen (an ad): not judged then
+  }
+  watchQuality(after = 1.5) { if (this.qWin.done) return; Object.assign(this.qWin, { n: 0, sum: 0, slow: 0, bad: 0, wait: after, trial: null }); }
+  holdQuality(on) { this.qHold = on; if (!on && this.qWin.wait !== Infinity) this.watchQuality(2); }
+  _dpr() { return Math.min(devicePixelRatio || 1, [2, 1.5, 1.25, 1][this.q]); }
+  _shadowSize() { return this.q >= 3 ? 512 : this.mobile ? 1024 : 2048; }
+  setQuality(q) {
+    q = Math.max(0, Math.min(3, q));
+    if (q === this.q) return;
+    this.q = q;
+    try { if (!this.qForced) localStorage.setItem('fixitup.q2', String(q)); } catch (_) {}
+    this.r.setPixelRatio(this._dpr());
+    this.r.setSize(this.w, this.h, false);
+    const sm = this._shadowSize();
+    if (this.sun.shadow.mapSize.x !== sm) { this.sun.shadow.mapSize.set(sm, sm); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
+    this.outline.setQuality(q);
+    this._shadowSig = NaN;
+  }
+  // the frame rate, judged over two-second windows of drawing while the page is in view and nothing else has the
+  // screen. A one-off hitch (a new part's first draw, the browser busy for a moment) is left out; a window counts as
+  // slow only when most of its frames are, and it takes two slow windows in a row to step the quality down one step
+  _watch(dt) {
+    const w = this.qWin;
+    if (this.qForced || this.q >= 3 || this.qHold || document.hidden || dt <= 0) return;
+    if (dt >= 0.2) { w.wait = Math.max(w.wait, 0.5); return; }   // a stall (or the tab coming back): start afresh
+    if (w.wait > 0) { w.wait -= dt; w.sum = 0; w.n = 0; w.slow = 0; return; }
+    w.sum += dt; w.n++; if (dt > 1 / 40) w.slow++;
+    if (w.sum < 2) return;
+    const fps = w.n / w.sum, slow = fps < 45 && w.slow > w.n * 0.5;
+    w.sum = 0; w.n = 0; w.slow = 0;
+    if (w.trial) {                                       // just stepped down: did it help?
+      if (++w.trial.n < 2) { w.trial.best = Math.max(w.trial.best, fps); return; }
+      const gain = Math.max(w.trial.best, fps) / w.trial.fps;
+      if (gain < 1.15) { this.setQuality(w.trial.q); w.wait = Infinity; w.done = true; }   // no smoother: back, and stop judging
+      w.trial = null; w.bad = 0;
+      return;
+    }
+    w.bad = slow ? w.bad + 1 : 0;
+    if (w.bad >= 2) { w.trial = { q: this.q, fps, best: 0, n: 0 }; this.setQuality(this.q + 1); w.bad = 0; w.wait = 1; }
+  }
+  // the shadows are drawn again only when something that casts one has moved, turned, changed shape or appeared,
+  // or the light has moved with the view: a still scene costs nothing for its shadows
+  _shadows() {
+    this.scene.updateMatrixWorld();
+    let h = 0, n = 0;
+    const sp = this.sun.position, sc = this.sun.shadow.camera;
+    h += sp.x * 1.7 + sp.y * 2.9 + sp.z * 3.3 + sc.right * 5.1;
+    this.scene.traverseVisible(o => {
+      if (!o.isMesh || !o.castShadow) return;
+      const e = o.matrixWorld.elements, g = o.geometry, k = ++n * 0.618;
+      h += (e[0] * 1.1 + e[1] * 1.3 + e[2] * 1.7 + e[4] * 1.9 + e[5] * 2.3 + e[6] * 2.9 + e[8] * 3.1 + e[9] * 3.7 + e[10] * 4.1 + e[12] * 4.3 + e[13] * 4.7 + e[14] * 5.3) * (1 + k % 1)
+        + g.id * 0.013 + (g.attributes.position?.version ?? 0) * 0.17;
+    });
+    h += n * 7.77;
+    if (h !== this._shadowSig) { this._shadowSig = h; this.r.shadowMap.needsUpdate = true; }
   }
 
   // ---------- the part in hand stays in front ----------

@@ -68,7 +68,7 @@ const lockedLevels = () => benchIds().filter(id => !save.arrived.includes(id)).m
 const E = new Engine($('c'));
 if (qs.has('debug')) window.E = E;
 audio.musicOn = save.music; audio.sfxOn = save.sfx;
-poki.onAd = on => audio.setAd(on);
+poki.onAd = on => { audio.setAd(on); E.holdQuality(on); };
 const workshop = buildWorkshop(E);
 
 const isFixed = l => !!save.fixed[l.id];
@@ -516,8 +516,9 @@ E.updaters.add(() => {
   el.style.transform = `translate(${Math.round(r.x1 - 8)}px, ${Math.round(r.y0 - 30)}px)`;
 });
 
-// A tapping hand may also point at that object: at once on a first visit, otherwise only after a long pause.
-// Any touch clears the hand (never the highlight).
+// A tapping hand points at that object, saying "tap to start", and keeps tapping for as long as the player stays
+// on the bench without starting: at once on a first visit, otherwise after a short pause. Any touch clears the hand
+// (never the highlight) and it comes back once the bench has settled again, whatever the touch did.
 let hintTimer = 0;
 const screenBox = o => {
   const b = E.bounds([o]), r = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity }, p = { x: 0, y: 0 };
@@ -525,24 +526,40 @@ const screenBox = o => {
   return r;
 };
 function clearHomeHint() {
-  clearTimeout(hintTimer);
+  clearTimeout(hintTimer); hintTimer = 0;
   hand.show(null);
 }
-function scheduleHomeHint(delay = null) {
+// the object the hand taps: the selected one, unless it is locked or already repaired (a tap there would not start
+// a repair), in which case the next one waiting
+const homeTarget = () => {
+  const sel = selectedStation();
+  if (sel && !sel.locked && !sel.fixed) return sel;
+  return stations[nextUp()] ?? (sel && !sel.locked ? sel : null);
+};
+const settingsOpen = () => !$('settings').classList.contains('hidden');
+function scheduleHomeHint(delay = null, glide = false) {
   clearHomeHint();
-  // the hand taps the selected object (the recommended next one until the player picks another), saying "tap to start"
-  const target = () => { const sel = selectedStation(); return sel && !sel.locked ? sel : stations[nextUp()] ?? null; };
-  if (!target()) return;
   const first = !Object.keys(save.fixed).length;
   hintTimer = setTimeout(() => {
+    hintTimer = 0;
     if (mode !== 'home') return;
-    if (nav.drag || nav.v || nav.target != null) { scheduleHomeHint(400); return; }   // wait for the bench to settle
-    const st = target(); if (!st) return;
+    if (nav.drag || nav.v || nav.target != null || E.pointerId !== null || settingsOpen()) { scheduleHomeHint(400); return; }   // wait for the bench to settle
+    const st = homeTarget(); if (!st) return;
     const r = screenBox(st.ctx.nodes.main);
-    if (r.x1 < 0 || r.x0 > E.w) { scheduleHomeHint(1000); return; }                   // not while it is out of view
+    // out of view: after a little longer the bench glides over to it (unless the player scrolls meanwhile), then the hand
+    const cx = (r.x0 + r.x1) / 2;
+    if (cx < E.pad.left + 30 || cx > E.w - E.pad.right - 30) {
+      if (!glide) { scheduleHomeHint(2500, true); return; }
+      nav.target = st.group.position.x; nav.speed = 16;
+      scheduleHomeHint(400); return;
+    }
     hand.show({ kind: 'tap', from: () => { const r = screenBox(st.ctx.nodes.main); return { x: (r.x0 + r.x1) / 2 + (r.x1 - r.x0) * 0.12, y: r.y0 + (r.y1 - r.y0) * 0.68 }; } });
   }, delay ?? (first ? 900 : 1600));
 }
+// the safety net: on the bench, with nothing held and no hand showing or on its way, one is put on its way
+E.updaters.add(() => {
+  if (mode === 'home' && !hintTimer && !hand.on && E.pointerId === null && !settingsOpen() && !document.body.classList.contains('booting')) scheduleHomeHint();
+});
 
 function stationAt(p) {
   const list = stations.filter(s => s && !s.locked), roots = list.map(s => s.ctx.root);
@@ -661,7 +678,22 @@ function startRepair() {
   ctx.root.rotation.set(0, 0, 0);
   const setView = () => { ctx.viewNow = viewFor(level.view); };
   setView();
+  // the level lays the mat out for the repair; anything it sets aside (a player or remote that comes back later)
+  // slides off the side of the mat rather than vanishing on the spot
+  const was = new Map();
+  for (const o of Object.values(ctx.nodes)) if (o?.isObject3D && o.visible) was.set(o, { pos: o.position.clone(), quat: o.quaternion.clone() });
   level.arrangePlay?.(ctx, E);
+  let leaving = 0;
+  for (const [o, b] of was) {
+    if (o.visible) continue;
+    leaving++;
+    const to = { pos: o.position.clone(), quat: o.quaternion.clone() };
+    o.visible = true; o.position.copy(b.pos); o.quaternion.copy(b.quat);
+    E.move(o, { pos: to.pos, quat: to.quat, dur: 0.7, arc: 0.15, ez: ease.in }).then(() => {
+      if (o.position.distanceToSquared(to.pos) < 1e-4) o.visible = false;      // unless the level has brought it back meanwhile
+    });
+  }
+  if (leaving) sfx.slide();
   // tools and spare parts slide in from the edges of the mat
   const names = level.tools(E, ctx);
   const lay = portrait => level.layout(portrait, ctx);
@@ -853,6 +885,7 @@ const hand = (() => {
   async function loop(spec, r) {
     while (r === run) {
       const a = spec.from();
+      el.style.opacity = spec.soft ? '.7' : '';      // a lighter hand where it plays over the work (cleaning)
       el.classList.remove('hidden');
       let anim;
       if (spec.kind === 'drag') {
@@ -883,18 +916,11 @@ const hand = (() => {
         frames.push({ transform: at(a.x + R, a.y), opacity: 0 });
         anim = el.animate(frames, { duration: 2600, easing: 'ease-in-out' });
       } else {
-        // rub: a left-right swipe over the dirt
-        const dx = 70;
-        anim = el.animate([
-          { transform: at(a.x, a.y, 1), opacity: 0 },
-          { transform: at(a.x, a.y, 1), opacity: 1, offset: .1 },
-          { transform: at(a.x, a.y, .86), offset: .18 },
-          { transform: at(a.x - dx, a.y, .86), offset: .4, easing: 'ease-in-out' },
-          { transform: at(a.x + dx, a.y, .86), offset: .72, easing: 'ease-in-out' },
-          { transform: at(a.x, a.y, .86), offset: .86 },
-          { transform: at(a.x, a.y, 1), opacity: 1, offset: .92 },
-          { transform: at(a.x, a.y, 1), opacity: 0 },
-        ], { duration: 2400, easing: 'ease-in-out' });
+        // rub: a few short strokes to and fro over the dirt, as a cloth is really used
+        const dx = 34, f = [{ transform: at(a.x, a.y, 1), opacity: 0 }, { transform: at(a.x, a.y, .88), opacity: 1, offset: .1 }];
+        for (let k = 0; k < 6; k++) f.push({ transform: at(a.x + (k % 2 ? dx : -dx), a.y + (k % 2 ? -6 : 6), .88), offset: .16 + k * .12, easing: 'ease-in-out' });
+        f.push({ transform: at(a.x, a.y, .88), opacity: 1, offset: .9 }, { transform: at(a.x, a.y, 1), opacity: 0 });
+        anim = el.animate(f, { duration: 2200 });
       }
       try { await anim.finished; } catch (e) { return; }
       if (r !== run) return;
@@ -902,9 +928,12 @@ const hand = (() => {
       await new Promise(res => setTimeout(res, 500));
     }
   }
+  let on = false;
   return {
+    get on() { return on || reduced.matches; },
     show(spec) {
       stop();
+      on = !!spec;
       if (!spec || reduced.matches) return;
       loop(spec, run);
     },
@@ -926,9 +955,9 @@ function unlockAudio() { audio.init(); }
 addEventListener('pointerdown', unlockAudio, { capture: true });
 $('refix').onclick = () => { const s = refixFor; if (!s) return; audio.selectObject?.(); select(s.i); };
 $('bHome').onclick = () => { audio.tap(); goHome(); };
-const settings = () => { $('settings').classList.remove('hidden'); audio.tap(); };
+const settings = () => { $('settings').classList.remove('hidden'); if (mode === 'home') clearHomeHint(); audio.tap(); };
 $('hSet').onclick = settings;
-$('setDone').onclick = () => { $('settings').classList.add('hidden'); audio.tap(); };
+$('setDone').onclick = () => { $('settings').classList.add('hidden'); $('langPick').classList.add('hidden'); audio.tap(); };
 const tog = (id, key, fn) => {
   const el = $(id);
   const sync = () => el.setAttribute('aria-checked', String(save[key]));
@@ -937,19 +966,47 @@ const tog = (id, key, fn) => {
 };
 tog('sMusic', 'music', on => audio.setMusic(on));
 tog('sSfx', 'sfx', on => audio.setSfx(on));
-// the language: every choice listed in its own name; a change rewrites the labels, the journal page and the letter
-// at once, with no restart
-{
-  const sel = $('sLang');
-  for (const [c, n] of LANGS) sel.add(new Option(n, c));
-  sel.onchange = async () => {
-    audio.tap();
-    save.lang = await setLang(sel.value); store();
-    sel.value = save.lang;
-    relangLetter();
-    journal?.relang(stations.find(s => s && s.level.id === journal.id));
-  };
+// the language: the row shows the language in use, in its own name; tapping it lays a second little note over the
+// settings with every language (each in its own name, the one in use ticked). A choice rewrites the labels, the
+// journal page and the letter at once, with no restart.
+const langPick = $('langPick'), langList = $('langList'), langRow = $('sLang');
+const langName = c => LANGS.find(([k]) => k === c)?.[1] ?? 'English';
+function showLang(c) {
+  $('sLangName').textContent = langName(c);
+  for (const b of langList.querySelectorAll('button')) b.setAttribute('aria-selected', String(b.dataset.lang === c));
 }
+for (const [c, n] of LANGS) {
+  const li = document.createElement('li'), b = document.createElement('button');
+  b.dataset.lang = c; b.lang = c; b.setAttribute('role', 'option'); b.setAttribute('aria-selected', 'false');
+  b.innerHTML = '<svg viewBox="0 0 30 30" aria-hidden="true"><path d="M5 16 L11.5 22.5 L26 6" fill="none" stroke="#3f9a45" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  b.append(n);
+  b.onclick = () => chooseLang(c);
+  li.appendChild(b); langList.appendChild(li);
+}
+const openLang = () => {
+  langPick.classList.remove('hidden'); langRow.setAttribute('aria-expanded', 'true'); audio.tap();
+  const cur = langList.querySelector('[aria-selected="true"]') ?? langList.querySelector('button');
+  cur.scrollIntoView({ block: 'nearest' }); cur.focus({ preventScroll: true });
+};
+const closeLang = (back = true) => { langPick.classList.add('hidden'); langRow.setAttribute('aria-expanded', 'false'); if (back) langRow.focus({ preventScroll: true }); };
+async function chooseLang(c) {
+  closeLang(); audio.tap();
+  if (c === save.lang) return;
+  showLang(c);
+  save.lang = await setLang(c); store();
+  showLang(save.lang);
+  relangLetter();
+  journal?.relang(stations.find(s => s && s.level.id === journal.id));
+}
+langRow.onclick = openLang;
+langPick.onclick = e => { if (e.target === langPick) { closeLang(); audio.tap(); } };   // a tap beside the note
+langPick.onkeydown = e => {
+  const bs = [...langList.querySelectorAll('button')], i = bs.indexOf(document.activeElement);
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeLang(); }
+  else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); bs[(i + (e.key === 'ArrowDown' ? 1 : bs.length - 1)) % bs.length].focus(); }
+  else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); bs.at(e.key === 'Home' ? 0 : -1).focus(); }
+  else if (e.key === 'Tab') e.preventDefault();
+};
 document.addEventListener('visibilitychange', () => audio.setPaused(document.hidden));
 
 // ---------- boot ----------
@@ -960,7 +1017,7 @@ function buildLater() {
   if (!later) return;
   if (mode !== 'home') { later = null; return; }
   const i = later.values().next().value;
-  if (i == null) { later = null; buildTrail(); showTrail(true); highlightNext(); return; }
+  if (i == null) { later = null; buildTrail(); showTrail(true); highlightNext(); E.watchQuality(1.5); return; }
   later.delete(i);
   if (!stations[i]) buildStation(i, isFixed(LEVELS[i]), !arrivedLevels().includes(i));
   requestAnimationFrame(buildLater);
@@ -972,7 +1029,7 @@ function buildLater() {
   // the model labels are painted with Lilita One, so it must be ready before the bench is built
   // and the player's language (as chosen before, else the browser's) is fetched alongside them
   save.lang ??= detect();
-  const langReady = setLang(save.lang).then(c => { $('sLang').value = save.lang = c; });
+  const langReady = setLang(save.lang).then(c => { save.lang = c; showLang(c); });
   await Promise.all([document.fonts?.load('40px "Lilita One"'), document.fonts?.load('700 40px Kalam'), langReady]).catch(() => {});
   await document.fonts?.ready;
   performance.mark('fx:fonts');
@@ -989,6 +1046,7 @@ function buildLater() {
   poki.loaded();
   showHome({ snap: true });
   requestAnimationFrame(() => requestAnimationFrame(buildLater));
+  E.watchQuality(4);           // the frame rate is judged once the first picture is up (again once the bench is built)
   performance.mark('fx:home');
   E.r.domElement && requestAnimationFrame(() => requestAnimationFrame(() => performance.mark('fx:frame')));
   // a quick suggestion to put headphones on, which fades away by itself
