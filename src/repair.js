@@ -23,6 +23,17 @@ const LIFT = 0.42;
 const Q = (x = 0, y = 0, z = 0) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z));
 const actions = s => s.t === 'tool' ? s.at.length : s.t === 'place' ? s.slots.length : s.t === 'auto' ? 0 : 1;
 
+// a soft round glow (white in the middle, fading to nothing at the edge), made once and shared
+let glowTex = null;
+function glowTexture() {
+  if (glowTex) return glowTex;
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.45, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  return (glowTex = new THREE.CanvasTexture(c));
+}
+
 export class Repair {
   constructor(E, level, ctx, hooks = {}) {
     this.E = E; this.level = level; this.ctx = ctx; this.hooks = hooks;
@@ -277,18 +288,35 @@ export class Repair {
     E.squash(o);
   }
 
+  // Show the step's hand right away instead of after the idle wait (steps marked hintNow, a cover just loosened).
+  // It waits for the camera to finish reframing the step (at most 1.5 s), so it is not drawn over a view still
+  // moving, and for a finger still down from the last action to lift; it goes as soon as the player touches the screen.
+  _hintSoon() {
+    const E = this.E, spec = this.hintSpec, t0 = E.time;
+    const show = () => {
+      if (this.dead || this.drag || this.hintSpec !== spec || this.hintShown) return true;
+      if (E.pointerId !== null || (!E.camSettled() && E.time - t0 < 1.5)) return false;
+      this.idle = 0; this.hintShown = true; this.hooks.hint?.(spec); return true;
+    };
+    if (!show()) { const w = () => { if (show()) E.updaters.delete(w); }; E.updaters.add(w); }
+  }
+
   // ---------- step types ----------
   async place(s) {
     const slots = s.slots.map(k => ({ key: k, ...this.ctx.slots[k] }));
     this._spots(slots.map((sl, i) => ({ pos: () => sl.parent.localToWorld(sl.pos.clone()), part: sl.src ?? this.n(s.items[i] ?? s.items[0]) })));
+    let first = true;
     while (slots.some(sl => !sl.filled)) {
-      const { obj, target } = await this._dragStep({
+      const drag = this._dragStep({
         items: s.items,
         targets: o => slots.filter(sl => !sl.filled && (!sl.kind || sl.kind === o.userData.kind)).map(sl => ({
           pos: () => sl.parent.localToWorld(sl.pos.clone()), sl, px: sl.px, beacon: sl.beacon,
           ghost: { src: sl.src ?? o, parent: sl.parent, pos: sl.pos, quat: sl.quat },
         })),
       });
+      if (first && s.hintNow) this._hintSoon();
+      first = false;
+      const { obj, target } = await drag;
       if (this.dead) return;
       target.sl.filled = true;
       this.spotRings?.drop(slots.indexOf(target.sl));
@@ -308,19 +336,8 @@ export class Repair {
       items: [s.item], extra: [s.item],
       targets: () => [{ pos: () => slot.parent.localToWorld(slot.pos.clone()), ghost: { src: o, parent: slot.parent, pos: slot.pos, quat: slot.quat }, px: 90 }],
     });
-    // a cover whose last screw just came out (and has lifted free): the hand shows it being drawn aside right
-    // away, with no idle wait; it goes as soon as the player touches the screen
-    // (a finger still down from the last turn: as soon as it lifts)
-    if (this.loosened === o) {
-      this.loosened = null;
-      const E = this.E, spec = this.hintSpec;
-      const show = () => {
-        if (this.dead || this.drag || this.hintSpec !== spec || this.hintShown) return true;
-        if (E.pointerId !== null) return false;
-        this.idle = 0; this.hintShown = true; this.hooks.hint?.(spec); return true;
-      };
-      if (!show()) { const w = () => { if (show()) E.updaters.delete(w); }; E.updaters.add(w); }
-    }
+    // a cover whose last screw just came out (and has lifted free), or a step marked hintNow: no idle wait for the hand
+    if (this.loosened === o || s.hintNow) { this.loosened = null; this._hintSoon(); }
     const { obj } = await drag;
     if (this.dead) return;
     s.open ? sfx.open() : sfx.close();
@@ -522,6 +539,7 @@ export class Repair {
     const trayPos = () => tray.localToWorld(V(...(s.at ?? [0, 0.12, 0])));
     this._setHint({ kind: 'drag', from: () => E.toScreen(o.getWorldPosition(V())), to: () => E.toScreen(trayPos()) });
     this._spots([{ pos: trayPos, part: o }]);
+    if (s.hintNow) this._hintSoon();
     return new Promise(resolve => {
       let d = null;
       E.handler = {
@@ -599,13 +617,43 @@ export class Repair {
 
   // Cleaning. Once the cloth is in hand (or the finger is on the object, with no cloth), a faint hand rubs to and
   // fro over the dirt still left; it goes as soon as the rubbing counts and
-  // comes back if the rubbing stops for 3 s before it is clean. Every stroke over the dirt thins it at once.
+  // comes back if the rubbing stops for 3 s before it is clean. Each smudge thins where the cloth actually passes
+  // over it, so what is left is really what has not been wiped yet. Two seconds without rubbing, the smudges still
+  // there breathe a soft ivory glow (the clean ones never do); it fades as soon as the rubbing carries on. Once about
+  // nine tenths of the dust is gone the last of it lifts away by itself and the step is done.
   rub(s) {
     const E = this.E, o = this.n(s.item), tool = s.tool && this.n(s.tool);
     const dirt = s.dirt.map(k => this.n(k));
     const need = s.px ?? 900;
-    let done = 0, last = null, d = null, lastSound = 0, wipe = null, still = 0, on = false;
-    const hint = { kind: 'rub', soft: true, from: () => E.toScreen(E.bounds(dirt.filter(m => m.visible)).getCenter(V())) };
+    let done = 0, last = null, d = null, lastSound = 0, wipe = null, still = 0, on = false, over = false;
+    // each smudge's own share of the work, by its size; a stroke counts towards those it passes over
+    const area = dirt.map(m => { const b = new THREE.Box3().setFromObject(m), z = b.getSize(V()); return Math.max(z.x * z.z, 1e-4); });
+    const total = area.reduce((a, b) => a + b, 0), clean = dirt.map(() => 0);
+    const needEach = area.map(a => need * 1.6 * a / total);
+    const left = () => dirt.filter((m, i) => clean[i] < 0.9);
+    const hint = { kind: 'rub', soft: true, from: () => E.toScreen(E.bounds(left().length ? left() : dirt).getCenter(V())) };
+    // the glow: a soft round ivory aura under each smudge, a little wider than it, lit additively; and the smudge
+    // itself breathes very slightly with it, so the cue reads on a pale case as well as on a black record
+    const aura = glowTexture();
+    const halos = dirt.map(m => {
+      const h = new THREE.Mesh(m.geometry, new THREE.MeshBasicMaterial({ map: aura, color: 0xfff1d6, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+      h.scale.setScalar(1.45); h.position.y = -0.0004; h.renderOrder = 0; h.userData.fx = true; h.raycast = () => {};
+      m.userData.s0 ??= m.scale.x;
+      m.add(h); return h;
+    });
+    let rubbedAt = -1, glow = 0;
+    const pulse = dt => {
+      const want = rubbedAt >= 0 && !over && E.time - rubbedAt > 2 ? 1 : 0;
+      glow += (want - glow) * (1 - Math.exp(-dt * (want ? 3 : 10)));
+      const a = 0.5 + 0.5 * Math.sin(E.time * 3.2);
+      halos.forEach((h, i) => {
+        const k = glow * Math.max(0, 1 - clean[i] / 0.9);
+        h.material.opacity = k * (0.22 + 0.38 * a); h.visible = h.material.opacity > 0.003;
+        dirt[i].scale.setScalar(dirt[i].userData.s0 * (1 + 0.06 * k * a));
+      });
+    };
+    E.updaters.add(pulse);
+    const dropHalos = () => { E.updaters.delete(pulse); dirt.forEach(m => m.scale.setScalar(m.userData.s0)); for (const h of halos) { h.parent?.remove(h); h.material.dispose(); } };
     const showHand = () => { this.idle = 0; this.hintShown = true; this.hooks.hint?.(hint); };
     const hideHand = () => { if (this.hintShown) { this.hintShown = false; this.hooks.hint?.(null); } };
     const watch = dt => {                                   // holding on without rubbing: the hand shows how again
@@ -615,20 +663,25 @@ export class Repair {
     };
     const ready = () => { still = 0; showHand(); E.updaters.add(watch); };
     const unready = () => E.updaters.delete(watch);
-    this.wipeEnd = () => { wipe?.stop(); wipe = null; unready(); if (d?.up) E.updaters.delete(d.up); };     // leaving mid-rub silences the cloth and lets it go
+    this.wipeEnd = () => { wipe?.stop(); wipe = null; unready(); dropHalos(); if (d?.up) E.updaters.delete(d.up); };     // leaving mid-rub silences the cloth and lets it go
     E.glow(tool ?? o, true);
     this._setHint(hint);
     return new Promise(resolve => {
       const finish = async () => {
+        over = true;
         E.handler = null; E.frozen = false;
         wipe?.stop(); wipe = null;
         unready(); hideHand();
         if (d?.up) E.updaters.delete(d.up);
         d = null;
         if (tool) E.glow(o, false);
-        for (const m of dirt) m.visible = false;
+        dropHalos();
         sfx.sparkle();
         E.sparks(E.bounds([o]).getCenter(V()), 0.4, 6);
+        // the last wisps of dust lift away
+        const from = dirt.map(m => m.material.opacity);
+        await E.tween(0.3, t => dirt.forEach((m, i) => { m.material.opacity = from[i] * (1 - t); }), ease.out);
+        for (const m of dirt) m.visible = false;
         this._tick();
         if (tool) await this.home(tool);
         resolve();
@@ -658,15 +711,25 @@ export class Repair {
           const was = on; on = !!E.pick(p.x, p.y, [o, ...dirt], 60);
           if (!on || !was) return;
           done += step;
-          if (step > 0.5) { still = 0; if (this.hintShown && done > 40) hideHand(); }   // really rubbing now
-          const k = Math.min(1, done / need);
-          for (const m of dirt) { m.material.opacity = (m.userData.op0 ??= m.material.opacity) * (1 - k); }
+          if (step > 0.5) { still = 0; rubbedAt = E.time; if (this.hintShown && done > 40) hideHand(); }   // really rubbing now
+          // the cloth's pad (or the finger) wipes the smudges it is over, fully at its middle and less towards its edge
+          const at = tool ? E.toScreen(tool.getWorldPosition(V())) : p, reach = E.mobile ? 46 : 34;
+          dirt.forEach((m, i) => {
+            if (clean[i] >= 1) return;
+            const b = E.bounds([m]), c = E.toScreen(b.getCenter(V())), sz = b.getSize(V());
+            const r = Math.max(sz.x, sz.z) * 0.5 * E.view.ppu + reach;
+            const w = Math.min(1, 1.5 * Math.max(0, 1 - Math.hypot(at.x - c.x, at.y - c.y) / r));
+            if (!w) return;
+            clean[i] = Math.min(1, clean[i] + step * w / needEach[i]);
+            m.material.opacity = (m.userData.op0 ??= m.material.opacity) * (1 - clean[i]);
+          });
+          const k = clean.reduce((a, c, i) => a + c * area[i], 0) / total;
           s.onProgress?.(k, this.ctx);
           // the cloth's sound follows the hand: faster strokes are louder and a little brighter
           const dt = Math.max(1 / 120, this.E.time - lastSound); lastSound = this.E.time;
           wipe ??= sfx.wipe();
           wipe?.set(step / dt / (E.mobile ? 1100 : 1500));
-          if (k >= 1) finish();
+          if (k >= 0.9) finish();
         },
         up: async () => {
           if (!d) return;
@@ -893,6 +956,7 @@ export class Repair {
 
   // Turn a whole object over by swiping across it (to reach its back, or its front again). The swipe only starts
   // the turn; the object finishes that one turn by itself.
+  // The hand shows the swipe as soon as the step begins (once the camera has settled), with no idle wait.
   flip(s) {
     const E = this.E, o = this.n(s.item), axis = s.axis ?? 'y', angle = s.angle ?? Math.PI;
     const r0 = o.rotation[axis];
@@ -900,6 +964,7 @@ export class Repair {
     const c = () => E.toScreen(E.bounds([o]).getCenter(V()));
     E.glow(o, true);
     this._setHint({ kind: 'drag', from: () => { const p = c(); return { x: p.x - 60, y: p.y }; }, to: () => { const p = c(); return { x: p.x + 60, y: p.y }; } });
+    this._hintSoon();
     return new Promise(resolve => {
       E.handler = {
         down: p => { this._acted(); if (!E.pick(p.x, p.y, [o])) { this._miss(p); return; } d = { p0: p }; E.frozen = true; E.glow(o, false); sfx.pick(); },

@@ -109,7 +109,7 @@ export function matTexture(wu, du, ppu = 180) {
 }
 
 // a printed circuit board: muted green, copper traces, gold pads, vias and white silkscreen
-export function pcbTexture(wu, du, ppu = 320, pads = []) {
+export function pcbTexture(wu, du, ppu = 320, pads = [], mark = null) {
   const W = Math.round(wu * ppu), H = Math.round(du * ppu), [c, x] = canvas(W, H);
   x.fillStyle = '#2f7a4c'; x.fillRect(0, 0, W, H);
   for (let i = 0; i < 2500; i++) { x.fillStyle = 'rgba(0,30,10,.06)'; x.fillRect(rnd() * W, rnd() * H, 2, 2); }
@@ -141,6 +141,8 @@ export function pcbTexture(wu, du, ppu = 320, pads = []) {
   x.fillStyle = 'rgba(245,250,245,.8)'; x.font = `${Math.round(ppu * 0.07)}px monospace`;
   x.fillText('PP-8  REV.B', W * 0.06, H * 0.97);
   for (const [t, X, Y] of [['U1', 0.62, 0.86], ['U2', 0.16, 0.84], ['C4', 0.4, 0.62], ['J1', 0.38, 0.44], ['J2', 0.6, 0.44], ['BT1', 0.12, 0.47]]) x.fillText(t, X * W, Y * H);
+  // the maker's mark, printed small in the silkscreen like a real board's credit: only seen with the case open
+  if (mark) { x.save(); x.font = `${Math.round(ppu * (mark.size ?? 0.055))}px monospace`; x.textAlign = mark.align ?? 'left'; x.fillText(mark.text, mark.x * W, mark.y * H); x.restore(); }
   x.strokeStyle = 'rgba(245,250,245,.55)'; x.lineWidth = 2; x.strokeRect(4, 4, W - 8, H - 8);
   return tex(c, { aniso: 8 });
 }

@@ -3,10 +3,10 @@
 // 3D model (its outline edges, with the hidden ones removed), then inked in warm ivory with a slightly unsteady pen.
 // Each level supplies its words as `memory: { name, note }`; anything new on the bench gets a page for free.
 import { THREE } from './kit.js';
-import { t, lang } from './i18n.js';
+import { t, lang, hand, handLine, wrapLines } from './i18n.js';
 
 const INK = '#f1e7cf';
-const FONT = (w, px) => `${w} ${px}px Kalam, "Bradley Hand", cursive`;
+const FONT = (w, px) => hand(px, w);           // the language's own handwriting (Kalam for the Latin ones)
 
 // ---------- tracing a model ----------
 // The model is rendered from a three-quarter view into an offscreen target three times: its surface normals, its
@@ -169,14 +169,11 @@ function words(x, memory, at, y, width, align, size, rnd) {
   const fs = size * 1.08;
   x.fillStyle = INK; x.font = FONT(700, fs);
   x.textAlign = align;
-  const lines = [], ws = memory.note.split(/\s+/);
-  let line = '';
-  for (const w of ws) { const t = line ? line + ' ' + w : w; if (line && x.measureText(t).width > width) { lines.push(line); line = w; } else line = t; }
-  if (line) lines.push(line);
+  const lines = wrapLines(x, memory.note, width), gap = fs * 1.2 * handLine();
   const ty = y + ns * 0.4 + fs * 1.15, tx = align === 'center' ? at : at;
-  lines.forEach((t, i) => x.fillText(t, tx, ty + i * fs * 1.2));
+  lines.forEach((t, i) => x.fillText(t, tx, ty + i * gap));
   // a loose swoosh under the last line
-  const lw = x.measureText(lines.at(-1)).width, ly = ty + (lines.length - 1) * fs * 1.2 + fs * 0.32;
+  const lw = x.measureText(lines.at(-1)).width, ly = ty + (lines.length - 1) * gap + fs * 0.32;
   const lx0 = align === 'center' ? at - lw / 2 : at, lx1 = lx0 + Math.max(lw * 1.15, fs * 3);
   x.save(); x.strokeStyle = INK; x.lineWidth = fs * 0.06; x.lineCap = 'round'; x.globalAlpha = 0.85;
   x.beginPath(); x.moveTo(lx0 + fs * 0.6, ly + fs * 0.1); x.quadraticCurveTo((lx0 + lx1) / 2, ly - fs * 0.02, lx1, ly - fs * 0.18); x.stroke();
@@ -191,9 +188,8 @@ function fit(x, memory, y, width, size, bottom) {
     x.font = FONT(700, ns);
     if (x.measureText(memory.name).width + ns * 0.38 * 2.1 + s * 0.9 > width) continue;
     x.font = FONT(700, fs);
-    let n = 1, line = '';
-    for (const w of memory.note.split(/\s+/)) { const tt = line ? line + ' ' + w : w; if (line && x.measureText(tt).width > width) { n++; line = w; } else line = tt; }
-    if (y + ns * 0.4 + fs * 1.15 + (n - 1) * fs * 1.2 + fs * 0.45 <= bottom) return s;
+    const n = wrapLines(x, memory.note, width).length;
+    if (y + ns * 0.4 + fs * 1.15 + (n - 1) * fs * 1.2 * handLine() + fs * 0.45 <= bottom) return s;
   }
   return size * 0.55;
 }

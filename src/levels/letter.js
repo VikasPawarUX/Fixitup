@@ -8,7 +8,7 @@ import { sfx } from '../sfx.js';
 import { decalTexture } from '../materials.js';
 import { drawTools } from '../logo.js';
 import { Q } from './parts.js';
-import { t } from '../i18n.js';
+import { t, hand, handLine, wrapLines } from '../i18n.js';
 
 const EW = 2.2, ED = 1.3, ET = 0.04, EY = 0.016;      // the envelope, lying on the mat (EY: just above its surface)
 const TOP = EY + ET;                                   // its top face
@@ -99,33 +99,30 @@ function paintLetter(x, W, H) {
   const L = words(), left = W * 0.095, width = W * 0.81;
   x.fillStyle = INK; x.strokeStyle = INK; x.textBaseline = 'alphabetic'; x.lineCap = 'round'; x.lineJoin = 'round';
   k = 41;
-  const write = (t, px, y, at = left) => { x.save(); x.translate(at, y + (rnd() - 0.5) * 3); x.rotate((rnd() - 0.5) * 0.006); x.font = `700 ${px}px Kalam, cursive`; x.fillText(t, 0, 0); x.restore(); };
-  const wrap = (t, px) => {
-    x.font = `700 ${px}px Kalam, cursive`;
-    const out = []; let line = '';
-    for (const w of t.split(' ')) { const test = line ? line + ' ' + w : w; if (x.measureText(test).width > width && line) { out.push(line); line = w; } else line = test; }
-    if (line) out.push(line);
-    return out;
-  };
-  // the largest hand (up to the usual one) whose words all end above the stamp's place at the foot
+  const write = (t, px, y, at = left) => { x.save(); x.translate(at, y + (rnd() - 0.5) * 3); x.rotate((rnd() - 0.5) * 0.006); x.font = hand(px); x.fillText(t, 0, 0); x.restore(); };
+  const wrap = (t, px) => { x.font = hand(px); return wrapLines(x, t, width); };
+  // the largest hand (up to the usual one) whose words all end above the stamp's place at the foot. The closing
+  // line keeps room for its little heart, and wraps (rather than shrinking the whole letter) if it is long
+  const closing = px => { x.font = hand(px); return wrapLines(x, L.close, width - px * 1.2); };
   let size = Math.round(W * 0.054), lh;
   for (; size > W * 0.03; size = Math.round(size * 0.95)) {
-    lh = size * 1.38;
+    lh = size * 1.38 * handLine();
     let h = H * 0.1 + lh * 1.45;
     for (const p of L.paras) h += wrap(p, size).length * lh + lh * 0.45;
-    h += lh * 0.15 + lh * 1.25;
-    x.font = `700 ${size * 1.12}px Kalam, cursive`;
+    h += lh * 0.15 + (closing(size).length - 1) * lh + lh * 1.25;
+    x.font = hand(size * 1.12);
     if (h + lh + W * 0.075 <= H * 0.97 && x.measureText(L.greet).width <= width) break;
   }
-  lh = size * 1.38;
+  lh = size * 1.38 * handLine();
   let y = H * 0.1;
   write(L.greet, size * 1.12, y);
   y += lh * 1.45;
   for (const p of L.paras) { for (const l of wrap(p, size)) { write(l, size, y); y += lh; } y += lh * 0.45; }
   y += lh * 0.15;
-  write(L.close, size, y);
-  x.font = `700 ${size}px Kalam, cursive`;
-  heart(x, left + x.measureText(L.close).width + size * 0.7, y - size * 0.33, size * 0.34);
+  const close = closing(size);
+  close.forEach((l, i) => { if (i) y += lh; write(l, size, y); });
+  x.font = hand(size);
+  heart(x, left + x.measureText(close.at(-1)).width + size * 0.7, y - size * 0.33, size * 0.34);
   y += lh * 1.25;
   write(L.sign, size * 1.05, y, left + width * 0.06);
   // a small crossed-tools stamp at the foot, in the same ink (drawn on its own sheet: the stamp cuts its own gaps)
@@ -148,10 +145,10 @@ function paintEnvelope(x, W, H) {
   // "For You", with a little underline
   const label = t('letter.envelope', 'For You');
   let fs = Math.round(H * 0.2);
-  x.font = `700 ${fs}px Kalam, cursive`;
+  x.font = hand(fs);
   const lw = x.measureText(label).width;
   if (lw > W * 0.62) fs = Math.floor(fs * W * 0.62 / lw);          // a longer phrase, written a little smaller
-  x.fillStyle = BROWN; x.font = `700 ${fs}px Kalam, cursive`; x.textAlign = 'center'; x.textBaseline = 'alphabetic';
+  x.fillStyle = BROWN; x.font = hand(fs); x.textAlign = 'center'; x.textBaseline = 'alphabetic';
   x.save(); x.translate(W * 0.5, H * 0.86); x.rotate(-0.04); x.fillText(label, 0, 0);
   x.strokeStyle = 'rgba(233,177,58,0.9)'; x.lineWidth = H * 0.018; x.lineCap = 'round';
   x.beginPath(); x.moveTo(-W * 0.17, H * 0.045); x.quadraticCurveTo(0, H * 0.025, W * 0.17, H * 0.04); x.stroke();

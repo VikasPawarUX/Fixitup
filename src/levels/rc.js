@@ -158,6 +158,14 @@ function remote(E, fixed) {
   const power = E.mesh(g => { g.rcyl(0.075, 0.05, 0, 0, 0, C.power, { b: 0.02 }); }, 0x7a2a08, true, 'gloss');
   power.position.set(0, 0.24, -0.27);
   power.name = 'power';
+  // the on/off symbol printed on the key's flat top, so it reads clearly as the power switch (it presses with it)
+  power.add(decalMesh(0.095, 0.095, 1400, (x, w, h) => {
+    const cx = w / 2, cy = h / 2, r = w * 0.27, lw = w * 0.1;
+    x.lineCap = 'round'; x.lineWidth = lw; x.strokeStyle = '#fff6e6';
+    x.shadowColor = 'rgba(80,24,4,.45)'; x.shadowBlur = w * 0.04;
+    x.beginPath(); x.arc(cx, cy + w * 0.03, r, -Math.PI / 2 + 0.7, -Math.PI / 2 - 0.7 + Math.PI * 2); x.stroke();
+    x.beginPath(); x.moveTo(cx, cy - r - w * 0.05); x.lineTo(cx, cy + w * 0.02); x.stroke();
+  }, 0.0505));
   grp.add(power);
   const ledMat = new THREE.MeshStandardMaterial({ color: 0x5a1a14, emissive: 0xff3a2a, emissiveIntensity: 0, roughness: 0.3 });
   const led = new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 8), ledMat);

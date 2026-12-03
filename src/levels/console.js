@@ -60,11 +60,17 @@ function faceplate(E) {
   }, 0x111111, true, 'gloss'));
   // start / select: soft rubber pills
   face.add(E.mesh(g => { for (const x of [-0.13, 0.13]) g.rbox(0.2, 0.04, 0.062, x, 0.136, 0.96, C.rubber, { ry: 0.45, r: 0.028 }); }, 0x333333, true, 'rubber'));
-  // a metal ring around the power button
-  face.add(E.mesh(g => { g.lathe([[0.085, 0], [0.1, 0], [0.1, 0.012], [0.085, 0.016]], -0.5, 0.135, -1.06, C.steel, { seg: 32 }); }, 0x555555, false, 'metal'));
   const power = E.mesh(g => { g.rcyl(0.075, 0.06, 0, 0, 0, C.red, { b: 0.022 }); }, 0x7a1a1a, true, 'gloss');
   power.position.set(-0.5, 0.11, -1.06);
   power.name = 'power';
+  // the on/off symbol printed on the button's flat top, so it reads clearly as the power switch (it presses with it)
+  power.add(decal(0.095, 0.095, 1400, (x, w, h) => {
+    const cx = w / 2, cy = h / 2, r = w * 0.27, lw = w * 0.1;
+    x.lineCap = 'round'; x.lineWidth = lw; x.strokeStyle = '#fff6e6';
+    x.shadowColor = 'rgba(60,8,8,.45)'; x.shadowBlur = w * 0.04;
+    x.beginPath(); x.arc(cx, cy + w * 0.03, r, -Math.PI / 2 + 0.7, -Math.PI / 2 - 0.7 + Math.PI * 2); x.stroke();
+    x.beginPath(); x.moveTo(cx, cy - r - w * 0.05); x.lineTo(cx, cy + w * 0.02); x.stroke();
+  }, 0.0605));
   const led = new THREE.Mesh(new THREE.SphereGeometry(0.03, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x8a2a32 }));
   led.position.set(-0.6, 0.138, -0.55);
   // printed labels: brand under the window, key names, power
@@ -175,7 +181,7 @@ export default {
     // the circuit board, printed with traces and the gold contacts the keys press on
     const pads = [{ x: BTN.A.x, z: BTN.A.z, r: 0.1 }, { x: BTN.B.x, z: BTN.B.z, r: 0.1 }, { x: DPAD[0], z: DPAD[1], r: 0.15 }];
     body.add(E.mesh(g => { g.box(1.3, 0.04, 2.2, 0, 0.17, 0, 0x2a6d43); }, 0x10301c, false, 'pcb'));
-    const top = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 2.2).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: pcbTexture(1.3, 2.2, 300, pads), roughness: 0.5, metalness: 0.05 }));
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 2.2).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: pcbTexture(1.3, 2.2, 300, pads, { text: '© VIKAS 1987', x: 0.44, y: 0.925, align: 'center', size: 0.05 }), roughness: 0.5, metalness: 0.05 }));
     top.position.y = 0.2105; top.receiveShadow = true; top.userData.fx = true; top.raycast = () => {};
     body.add(top);
     // components: chips with metal legs, capacitors, a coin cell, the screen and lead sockets
@@ -328,12 +334,12 @@ export default {
       t: 'pull', item: 'plugG', dir: [0, 0, 1], dist: 0.26, rest: [0.22, 0.23, 0.28], restRot: [0, -0.35, 0], focus: ['body', 'plugG'], zoom: { margin: 1.25 },
       after: (ctx, E) => { ctx.loose.add('plugG'); ctx.home.plugG = homeOf(ctx, ctx.nodes.plugG); screenOff(ctx); },
     },
-    { t: 'remove', item: 'oldScreen', to: 'tray', at: [0, 0.07, 0.02], atRot: [0, 0.25, 0.04], focus: ['body', 'tray'] },
-    { t: 'place', items: ['newScreen'], slots: ['screenSlot'], focus: ['body', 'newScreen'] },
+    { t: 'remove', item: 'oldScreen', to: 'tray', hintNow: true, at: [0, 0.07, 0.02], atRot: [0, 0.25, 0.04], focus: ['body', 'tray'] },
+    { t: 'place', items: ['newScreen'], slots: ['screenSlot'], hintNow: true, focus: ['body', 'newScreen'] },
     { t: 'place', items: ['plugR'], slots: ['jackR'], focus: ['body'], zoom: { margin: 1.25 }, onSnap: () => sfx.plug() },
     { t: 'place', items: ['plugG'], slots: ['jackG'], focus: ['body'], zoom: { margin: 1.25 }, onSnap: () => sfx.plug() },
     // and sets it back on, right way up
-    { t: 'move', item: 'face', to: 'faceShut', focus: (ctx, E) => ['face', 'body', 'driver', ...openArea(ctx, E)] },
+    { t: 'move', item: 'face', to: 'faceShut', hintNow: true, focus: (ctx, E) => ['face', 'body', 'driver', ...openArea(ctx, E)] },
     { t: 'tool', tool: 'driver', at: ['screwL', 'screwR'], mode: 'in', focus: ['face', 'body', 'driver'] },
     {
       t: 'tap', item: 'power', depth: 0.03, focus: ['face', 'body'], zoom: { margin: 1.15 },

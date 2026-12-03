@@ -227,7 +227,7 @@ function paintCard(x, W, H) {
   const by = B - 190;
   signature(x, X0 + 10, by - 40, '#1d3f5c');
   x.font = '700 64px Kalam, "Bradley Hand", cursive'; x.fillStyle = 'rgba(31,86,112,.85)';
-  x.fillText('Repairs & Restorations', X0, by + 100);
+  x.fillText('Vikas Pawar', X0, by + 100);
   // the details, bottom right, each behind a small amber dot
   x.textAlign = 'right'; x.font = '700 54px Kalam, "Bradley Hand", cursive';
   const lines = ['Radios · Cameras · Clocks', 'Consoles · Cassettes · Records', 'No job too small'];
@@ -236,7 +236,7 @@ function paintCard(x, W, H) {
     x.fillStyle = 'rgba(31,86,112,.9)'; x.fillText(t, R - 70, y);
     x.fillStyle = AMB; x.beginPath(); x.arc(R - 70 - w - 28, y - 17, 10, 0, Math.PI * 2); x.fill();
   });
-  // a round rubber stamp in the top right corner: SINCE 1980, a little askew and unevenly inked
+  // a round rubber stamp in the top right corner: SINCE 1987, a little askew and unevenly inked
   {
     const sx = R - 250, sy = T + 190, rr = 118;
     x.save(); x.translate(sx, sy); x.rotate(-0.16);
@@ -245,7 +245,7 @@ function paintCard(x, W, H) {
     x.lineWidth = 3.5; x.beginPath(); x.arc(0, 0, rr - 20, 0, Math.PI * 2); x.stroke();
     x.textAlign = 'center'; x.textBaseline = 'middle';
     x.font = '40px "Lilita One", sans-serif'; x.fillText('SINCE', 0, -46);
-    x.font = '74px "Lilita One", sans-serif'; x.fillText('1980', 0, 16);
+    x.font = '74px "Lilita One", sans-serif'; x.fillText('1987', 0, 16);
     for (const d of [-1, 1]) { x.beginPath(); x.arc(d * 58, 66, 6, 0, Math.PI * 2); x.fill(); }   // two dots under the year
     x.beginPath(); x.arc(0, 70, 6, 0, Math.PI * 2); x.fill();
     // worn ink: specks of bare card showing through the print

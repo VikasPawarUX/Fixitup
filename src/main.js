@@ -250,7 +250,10 @@ function playPad() { const s = safe(); return { top: (E.portrait ? 72 : 64) + s.
 // nav.x is the point of the bench at the centre of the view. The player drags it (mouse or finger, with a little
 // inertia), swipes a trackpad or turns the mouse wheel; after a repair it glides by itself to the next object,
 // and any touch takes over at once. The mat, with the name printed on it, rides along below the view.
-const nav = { on: false, x: 0, v: 0, target: null, speed: 2.6, drag: false, reach: 6, portrait: null };
+// free: during the move between the bench and the mat the view may stand beyond the usual scroll range, so an object
+// at either end of the bench is still centred over its spot on the mat. hold: back home, the view stays just where
+// that move left it (no drift back into range) until the player scrolls or the view glides somewhere by itself.
+const nav = { on: false, x: 0, v: 0, target: null, speed: 2.6, drag: false, reach: 6, portrait: null, free: false, hold: false };
 const navPts = [V(), V(), V(), V()];
 function navRange() {
   const { x0, x1 } = benchSpan();
@@ -271,14 +274,16 @@ E.updaters.add(dt => {
   if (!nav.on) return;
   const [lo, hi] = navRange();
   if (nav.target != null) {
-    const t = Math.min(hi, Math.max(lo, nav.target));
+    nav.hold = false;
+    const t = nav.free ? nav.target : Math.min(hi, Math.max(lo, nav.target));
     nav.x += (t - nav.x) * (1 - Math.exp(-dt * 2.2));
     if (Math.abs(t - nav.x) < 0.01) { nav.x = t; nav.target = null; }
   } else if (!nav.drag) {
     if (nav.v) { nav.x += nav.v * dt; nav.v *= Math.exp(-dt * 3.4); if (Math.abs(nav.v) < 0.03) nav.v = 0; }
     // past either end it eases back, like a soft stop
-    if (nav.x < lo) { nav.x += (lo - nav.x) * (1 - Math.exp(-dt * 9)); if (nav.v < 0) nav.v *= 0.6; }
-    if (nav.x > hi) { nav.x += (hi - nav.x) * (1 - Math.exp(-dt * 9)); if (nav.v > 0) nav.v *= 0.6; }
+    if (nav.free || nav.hold) { /* held where the move between bench and mat put it */ }
+    else if (nav.x < lo) { nav.x += (lo - nav.x) * (1 - Math.exp(-dt * 9)); if (nav.v < 0) nav.v *= 0.6; }
+    else if (nav.x > hi) { nav.x += (hi - nav.x) * (1 - Math.exp(-dt * 9)); if (nav.v > 0) nav.v *= 0.6; }
   }
   navFocus();
 });
@@ -585,9 +590,10 @@ function homeHandler() {
       if (!d) return;
       if (!d.drag) {
         if (Math.hypot(p.x - d.p0.x, p.y - d.p0.y) < (p.touch ? 12 : 7)) return;
-        d.drag = true; nav.drag = true; d.p0 = p; d.x0 = nav.x; hideRefix();
+        d.drag = true; nav.drag = true; nav.hold = false; d.p0 = p; d.x0 = nav.x; hideRefix();
       }
-      const [lo, hi] = navRange();
+      let [lo, hi] = navRange();
+      lo = Math.min(lo, d.x0); hi = Math.max(hi, d.x0);      // from a view held past an end: no jump, it eases back on release
       let x = d.x0 - (p.x - d.p0.x) / E.view.ppu;
       if (x < lo) x = lo - (lo - x) * 0.35; else if (x > hi) x = hi + (x - hi) * 0.35;    // a little give past the ends
       nav.x = x;
@@ -622,8 +628,9 @@ $('c').addEventListener('wheel', e => {
   if (mode !== 'home' || nav.drag) return;
   e.preventDefault();
   const dd = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? 400 : 1);
-  nav.target = null; nav.v = 0; nav.speed = 16;
-  nav.x = clampNav(nav.x + dd / E.view.ppu);
+  nav.target = null; nav.v = 0; nav.speed = 16; nav.hold = false;
+  const [lo, hi] = navRange(), x = nav.x + dd / E.view.ppu;
+  nav.x = Math.min(Math.max(hi, nav.x), Math.max(Math.min(lo, nav.x), x));   // from a view held past an end it may only come back in
   hideRefix(); clearHomeHint(); scheduleHomeHint();
 }, { passive: false });
 
@@ -645,6 +652,9 @@ function showRefix(s) {
 function hideRefix() { refixFor = null; $('refix').classList.add('hidden'); }
 
 // ---------- select: the object moves onto the mat and the repair begins ----------
+// Two moves, one after the other, never together: first the bench scrolls sideways until the object stands in the
+// middle of the view, then (only once that has fully stopped) it comes straight down onto the mat in front of it.
+// Scrolling and tapping are off from the first moment until the repair begins.
 async function select(i) {
   if (mode !== 'home') return;
   if (!stations[i]) { later?.delete(i); buildStation(i, isFixed(LEVELS[i]), !arrivedLevels().includes(i)); }
@@ -655,11 +665,20 @@ async function select(i) {
   $('home').classList.add('hidden');
   showTitle(false);
   showTrail(false);
+  // any swipe's glide stops at once; the view centres the object (beyond the scroll range if it stands at an end)
+  nav.v = 0; nav.target = null; nav.drag = false; nav.free = true; nav.hold = false;
+  const cx = stations[i].group.position.x, x0 = nav.x, dist = Math.abs(cx - x0);
+  if (dist > 0.01) {
+    nav.speed = 30;                          // the camera keeps right with the scroll, so it ends when the scroll does
+    await E.tween(Math.min(0.9, 0.3 + dist * 0.07), t => { nav.x = x0 + (cx - x0) * t; }, ease.inOut);
+    nav.x = cx;
+  }
+  for (let t = 0; t < 0.6 && !E.camSettled(0.5); t += 1 / 60) await E.wait(1 / 60);
   // the view leaves the bench for the mat, and the mat settles back at the middle of the table
   nav.on = false; nav.v = 0; nav.target = null; nav.drag = false;
   blendMat(0, 0.75);
   const level = LEVELS[i];
-  playX = stations[i].group.position.x;      // it comes straight forward: no sideways trip along the bench
+  playX = cx;                                // it comes straight down: no sideways trip along the bench
   const s = stations[i].fixed && !level.ending ? rebuild(i, false) : stations[i];
   active = i;
   const { ctx } = s;
@@ -795,6 +814,7 @@ async function finish() {
   sfx.whoosh();
   const back = placeOf(i);
   await E.move(s.group, { pos: back.pos, quat: back.quat, scale: back.scale, dur: 0.8, arc: 0.6, ez: ease.inOut });
+  nav.free = false;
   sfx.drop();
   const fresh = rebuild(i, true);
   if (fresh.tick) { fresh.group.remove(fresh.tick); fresh.tick.material.dispose(); addTick(fresh, true); }   // the tick note pops on
@@ -868,14 +888,31 @@ async function arriveEnding() {
   await E.wait(0.5);
 }
 
-function goHome() {
+// back to the bench: the object rises straight up to its spot while the view climbs back to the bench, its sideways
+// position unchanged; scrolling and tapping come back only once both have arrived
+async function goHome() {
   if (mode !== 'play') return;
   runner?.stop(); runner = null;
   hand.show(null);
   E.killTweens();
   E.frozen = false;
-  const i = active;
-  rebuild(i, isFixed(LEVELS[i]));
+  mode = 'moving';
+  E.handler = null;
+  poki.stop();
+  $('hud').classList.add('hidden');
+  const i = active, back = placeOf(i);
+  const st = rebuild(i, isFixed(LEVELS[i]));
+  st.group.position.set(playX, 0, 0); st.group.quaternion.identity(); st.group.scale.setScalar(1);
+  if (st.tick) st.tick.visible = false;
+  nav.x = playX; nav.v = 0; nav.target = null; nav.drag = false; nav.free = true;
+  homeFocus();
+  nav.speed = 3.4;
+  sfx.whoosh();
+  await E.move(st.group, { pos: back.pos, quat: back.quat, scale: back.scale, dur: 0.8, arc: 0.6, ez: ease.inOut });
+  sfx.drop(); E.squash(st.ctx.nodes.main, 0.05);
+  if (st.tick) st.tick.visible = true;
+  for (let t = 0; t < 0.8 && !E.camSettled(3); t += 1 / 60) await E.wait(1 / 60);
+  nav.free = false; nav.hold = true;
   showHome();
 }
 

@@ -1,13 +1,52 @@
 // The game's words in the player's language. Each language is one JSON file in assets/locales (same keys as
 // en.json); only English and the chosen language are ever fetched. A missing string falls back to English.
 // The handwriting font has every letter these languages use: the extra Latin letters (Turkish, Polish) come from a
-// second Kalam face that the browser only downloads when such a letter is actually drawn.
+// second Kalam face that the browser only downloads when such a letter is actually drawn. Japanese, Chinese and
+// Russian write in their own hand (Yomogi, Ma Shan Zheng, Caveat), cut down by tools/fonts/subset.py to just the
+// characters their translations use; each is fetched only once its language is chosen (or detected).
 
 // the languages on offer, each named in its own language
 export const LANGS = [
   ['en', 'English'], ['fr', 'Français'], ['de', 'Deutsch'], ['es', 'Español'], ['pt-BR', 'Português (Brasil)'],
   ['it', 'Italiano'], ['nl', 'Nederlands'], ['tr', 'Türkçe'], ['id', 'Bahasa Indonesia'], ['pl', 'Polski'],
+  ['ja', '日本語'], ['zh-CN', '简体中文'], ['ru', 'Русский'],
 ];
+// each language's handwriting: its own font ahead of Kalam (which writes any Latin left over), how big it is drawn
+// next to Kalam at the same size, how tall its lines are, and whether its lines break between any two characters
+const HANDS = {
+  ja: { family: '"Hand JA"', scale: 0.92, line: 1.12, cjk: true },
+  'zh-CN': { family: '"Hand ZH"', scale: 0.95, line: 1.12, cjk: true },
+  ru: { family: '"Hand RU"', scale: 1.12, line: 0.95 },
+};
+const handOf = () => HANDS[code] ?? {};
+const KALAM = 'Kalam, "Bradley Hand", cursive';
+// the canvas font for the language's handwriting: `px` is the size Kalam would be written at
+export function hand(px, w = 700) { const h = handOf(); return `${w} ${Math.round(px * (h.scale ?? 1))}px ${h.family ? h.family + ', ' : ''}${KALAM}`; }
+// how much taller (or shorter) a line of this hand is than a line of Kalam
+export const handLine = () => handOf().line ?? 1;
+// break text into lines no wider than `width` with the context's current font. Spaced languages break between
+// words; Japanese and Chinese between any two characters, except that closing punctuation never starts a line and
+// opening brackets never end one
+const NO_START = new Set('、。，．,.!！?？:：;；)）」』》〉…ー〜・”’%％'), NO_END = new Set('(（「『《〈“‘');
+export function wrapLines(x, text, width) {
+  const out = []; let line = '';
+  if (!handOf().cjk) {
+    for (const w of text.split(/\s+/)) { const t = line ? line + ' ' + w : w; if (line && x.measureText(t).width > width) { out.push(line); line = w; } else line = t; }
+  } else {
+    const ch = [...text];
+    for (let i = 0; i < ch.length; i++) {
+      const t = line + ch[i];
+      if (line && x.measureText(t).width > width && !NO_START.has(ch[i])) {
+        // an opening bracket left at the end goes down with the next character
+        let carry = '';
+        while (line && NO_END.has(line.at(-1))) { carry = line.at(-1) + carry; line = line.slice(0, -1); }
+        out.push(line); line = carry + ch[i];
+      } else line = t;
+    }
+  }
+  if (line) out.push(line);
+  return out;
+}
 export const supported = c => LANGS.some(([k]) => k === c);
 
 const dir = new URL('../assets/locales/', import.meta.url);
@@ -19,6 +58,7 @@ export function detect() {
   for (const l of navigator.languages?.length ? navigator.languages : [navigator.language || '']) {
     const s = l.toLowerCase();
     if (s.startsWith('pt')) return 'pt-BR';
+    if (s.startsWith('zh')) return 'zh-CN';          // any Chinese gets Simplified Chinese
     const b = s.split('-')[0];
     if (supported(b)) return b;
   }
@@ -44,7 +84,9 @@ export async function setLang(c) {
   cur = c === 'en' ? en : d;
   code = c;
   document.documentElement.lang = c;
-  await document.fonts?.load('700 40px Kalam', text(cur)).catch(() => {});
+  // the handwriting with every letter this language needs (its own font is only ever fetched here, once chosen)
+  await Promise.all([document.fonts?.load('700 40px Kalam', text(cur)), HANDS[c] && document.fonts?.load(hand(40), text(cur))]).catch(() => {});
+  if (mine !== ask) return code;
   localiseDom();
   return c;
 }

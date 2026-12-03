@@ -167,6 +167,11 @@ export class Engine {
     this._goalFromFocus();
     if (opts.snap) this.snapCamera();
   }
+  // the camera has (all but) reached its framing: within a few pixels and a hair of a turn of where it is heading
+  camSettled(px = 4) {
+    const v = this.view, g = this.goal;
+    return Math.abs(Math.log(v.ppu / g.ppu)) < 0.015 && v.aim.distanceTo(g.aim) * v.ppu < px && Math.abs(v.az - g.az) < 0.01 && Math.abs(v.pol - g.pol) < 0.01;
+  }
   snapCamera() { const v = this.view, g = this.goal; v.aim.copy(g.aim); v.ppu = g.ppu; v.az = g.az; v.pol = g.pol; this._placeCam(); }
 
   bounds(targets, box = this._box) {
