@@ -247,7 +247,10 @@ export default {
     { t: 'place', items: ['film'], slots: ['filmSlot'], focus: ['cam', 'film'], onSnap: () => sfx.whirr(0.4) },
     {
       t: 'tap', item: 'door', press: false, focus: ['cam'],
-      async run(ctx, E) { await E.tween(0.3, t => { ctx.nodes.door.rotation.x = 1.5 * (1 - t); }, ease.in); sfx.close(); E.squash(ctx.nodes.cam, 0.04); },
+      async run(ctx, E) {
+        await E.tween(0.3, t => { ctx.nodes.door.rotation.x = 1.5 * (1 - t); }, ease.in); sfx.close(); E.squash(ctx.nodes.cam, 0.04);
+        ctx.photo ??= print(E);          // loaded and ready: the print's shaders compile while the player finds the shutter
+      },
     },
     {
       t: 'tap', item: 'shutter', depth: 0.03, focus: (ctx) => ['cam', ctx.nodes.cam.localToWorld(V(0, 2.15, -0.2))],
@@ -261,7 +264,8 @@ export default {
         await E.tween(0.35, t => { cam.userData.flashMat.emissiveIntensity = 6 * (1 - t); });
         await E.wait(0.2);
         // a print rises out of the top and develops into a picture of the workbench
-        const photo = ctx.photo = print(E);
+        const photo = ctx.photo ??= print(E);
+        photo.snap();
         cam.add(photo.group);
         sfx.whirr(0.9);
         await E.tween(0.9, t => { photo.group.position.y = 1.3 + 0.72 * t; }, ease.out);
@@ -287,14 +291,15 @@ function flashScreen() {
   setTimeout(() => d.remove(), 600);
 }
 
-// the instant print: a white card whose picture is a real snapshot of the workbench, developing from dark
+// the instant print: a white card whose picture is a real snapshot of the workbench, developing from dark.
+// It is made (and its shaders readied) as soon as the film door closes, and takes the snapshot when the shutter
+// fires. Drawing the scene into a picture needs its own versions of every material's shader; compiled at the moment
+// of the shot they froze the game for a moment (seconds on some phones), so the print came out long after the
+// flash. Here they compile in the background while the player reaches for the shutter.
 function print(E) {
   const rt = new THREE.WebGLRenderTarget(384, 384, { samples: 4 });
   const shot = new THREE.PerspectiveCamera(46, 1, 0.1, 80);
   shot.position.set(0.3, 3.4, -1.6); shot.lookAt(0, 0.3, -7.2);
-  // take the picture with the camera itself out of shot
-  const was = E.r.getRenderTarget();
-  E.r.setRenderTarget(rt); E.r.render(E.scene, shot); E.r.setRenderTarget(was);
   const group = new THREE.Group();
   const card = E.mesh(g => { g.rbox(0.66, 0.8, 0.014, 0, 0, 0, 0xfbfaf5, { r: 0.006 }); }, 0x999999, false, 'plastic');
   card.position.y = -0.8;
@@ -303,8 +308,18 @@ function print(E) {
   group.add(card, img);
   group.position.set(0, 1.3, -0.2);
   const dark = new THREE.Color(0x1e1a16), mid = new THREE.Color(0x6f8a86), white = new THREE.Color(0xffffff);
+  // ready the shaders without blocking: the workbench as the picture sees it (drawn into `rt`), and the card itself
+  // as the screen sees it. Where the browser cannot compile in the background, the shot compiles them as before.
+  const was = E.r.getRenderTarget();
+  E.r.setRenderTarget(rt);
+  const ready = E.r.compileAsync(E.scene, shot).catch(() => {});
+  E.r.setRenderTarget(was);
+  E.r.compileAsync(group, E.cam, E.scene).catch(() => {});
   return {
     group,
+    ready,
+    // take the picture, with the camera itself out of shot
+    snap() { const w = E.r.getRenderTarget(); E.r.setRenderTarget(rt); E.r.render(E.scene, shot); E.r.setRenderTarget(w); },
     develop(t) { const c = img.material.color; if (t < 0.5) c.copy(dark).lerp(mid, t * 2); else c.copy(mid).lerp(white, (t - 0.5) * 2); },
     dispose() { rt.dispose(); img.geometry.dispose(); img.material.dispose(); },
   };
