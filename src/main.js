@@ -231,6 +231,10 @@ function dropStation(s) {
   if (!s) return;
   E.updaters.delete(s.up);
   s.ctx.dispose?.();
+  // a part carried in hand (or the screwdriver standing in a screw) hangs off the scene, not the station:
+  // gather it back so it leaves with the station instead of lingering when the level is left and built again
+  const inside = o => { for (let p = o; p; p = p.parent) if (p === s.group) return true; return false; };
+  for (const o of Object.values(s.ctx.nodes ?? {})) if (o?.isObject3D && o.parent && !inside(o)) s.group.add(o);
   E.scene.remove(s.group);
   s.group.traverse(o => { if (o.isMesh) { o.geometry?.dispose(); if (o.userData.fx && o.material?.map) { if (!Object.values(noteTex).includes(o.material.map)) o.material.map.dispose(); o.material.dispose(); } } });
   s.fadeMats?.forEach(m => m.dispose());
@@ -951,8 +955,12 @@ function showFixed() {
 }
 
 // ---------- UI wiring ----------
-function unlockAudio() { audio.init(); }
-addEventListener('pointerdown', unlockAudio, { capture: true });
+// browsers only let sound start from a real gesture, and phones count the finger lifting (touchend, pointerup,
+// click), not the press itself; so every one of these tries, and the music starts on the very first tap anywhere
+function unlockAudio() { if (audio.ctx?.state !== 'running') audio.init(); }
+for (const e of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(e, unlockAudio, { capture: true, passive: true });
+// a phone can suspend the sound when the page goes to the background: pick it up again on return
+document.addEventListener('visibilitychange', () => { if (!document.hidden && audio.ctx?.state === 'suspended') audio.ctx.resume().catch(() => {}); });
 $('refix').onclick = () => { const s = refixFor; if (!s) return; audio.selectObject?.(); select(s.i); };
 $('bHome').onclick = () => { audio.tap(); goHome(); };
 const settings = () => { $('settings').classList.remove('hidden'); if (mode === 'home') clearHomeHint(); audio.tap(); };

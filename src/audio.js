@@ -11,7 +11,7 @@ export const audio = {
   ctx: null, musicOn: true, sfxOn: true, paused: false, ad: false, timer: null, next: 0, beat: 0, walk: 3,
 
   init() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    if (this.ctx) { if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     const c = this.ctx = new AC();
