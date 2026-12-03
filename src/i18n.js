@@ -1,15 +1,16 @@
 // The game's words in the player's language. Each language is one JSON file in assets/locales (same keys as
 // en.json); only English and the chosen language are ever fetched. A missing string falls back to English.
 // The handwriting font has every letter these languages use: the extra Latin letters (Turkish, Polish) come from a
-// second Kalam face that the browser only downloads when such a letter is actually drawn. Japanese, Chinese and
-// Russian write in their own hand (Yomogi, Ma Shan Zheng, Caveat), cut down by tools/fonts/subset.py to just the
-// characters their translations use; each is fetched only once its language is chosen (or detected).
+// second Kalam face that the browser only downloads when such a letter is actually drawn. Japanese, Chinese,
+// Russian, Korean and Vietnamese write in their own hand (Yomogi, Ma Shan Zheng, Caveat, Nanum Pen Script, Patrick
+// Hand), cut down by tools/fonts/subset.py to just the characters their translations use; each is fetched only once
+// its language is chosen (or detected).
 
 // the languages on offer, each named in its own language
 export const LANGS = [
   ['en', 'English'], ['fr', 'Français'], ['de', 'Deutsch'], ['es', 'Español'], ['pt-BR', 'Português (Brasil)'],
   ['it', 'Italiano'], ['nl', 'Nederlands'], ['tr', 'Türkçe'], ['id', 'Bahasa Indonesia'], ['pl', 'Polski'],
-  ['ja', '日本語'], ['zh-CN', '简体中文'], ['ru', 'Русский'],
+  ['ja', '日本語'], ['zh-CN', '简体中文'], ['ru', 'Русский'], ['ko', '한국어'], ['vi', 'Tiếng Việt'],
 ];
 // each language's handwriting: its own font ahead of Kalam (which writes any Latin left over), how big it is drawn
 // next to Kalam at the same size, how tall its lines are, and whether its lines break between any two characters
@@ -17,6 +18,8 @@ const HANDS = {
   ja: { family: '"Hand JA"', scale: 0.92, line: 1.12, cjk: true },
   'zh-CN': { family: '"Hand ZH"', scale: 0.95, line: 1.12, cjk: true },
   ru: { family: '"Hand RU"', scale: 1.12, line: 0.95 },
+  ko: { family: '"Hand KO"', scale: 1, line: 1 },     // drawn 20% larger by its font face's size-adjust, never faux-bold (its overlapping strokes go hollow); spaced, so wraps between words
+  vi: { family: '"Hand VI"', scale: 1.05, line: 1.08 },      // room above for the stacked accents (ấ, ổ, ự)
 };
 const handOf = () => HANDS[code] ?? {};
 const KALAM = 'Kalam, "Bradley Hand", cursive';

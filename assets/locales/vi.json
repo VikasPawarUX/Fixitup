@@ -1,0 +1,38 @@
+{
+  "ui": {
+    "settings": "Cài đặt",
+    "music": "Nhạc",
+    "sounds": "Âm thanh",
+    "language": "Ngôn ngữ",
+    "done": "Xong",
+    "refix": "Sửa lại",
+    "fixed": "Sửa xong!",
+    "bestWith": "Trải nghiệm tốt nhất với",
+    "headphones": "tai nghe",
+    "home": "Trang chủ"
+  },
+  "objects": {
+    "console": { "name": "Máy chơi game cầm tay", "note": "Còn nhớ hồi hai cục pin tiểu là đủ cho hàng giờ phiêu lưu không?" },
+    "cassette": { "name": "Máy cát-xét", "note": "Hồi làm một danh sách nhạc là thu từng bài hát yêu thích vào băng." },
+    "rc": { "name": "Xe điều khiển", "note": "Con ngõ trước nhà nào cũng là một đường đua." },
+    "camera": { "name": "Máy ảnh chụp liền", "note": "Hồi ấy, mỗi tấm ảnh là một bất ngờ nho nhỏ." },
+    "record": { "name": "Máy hát đĩa than", "note": "Chút tiếng lạo xạo trước khi nhạc vang lên làm mọi thứ thật đặc biệt." },
+    "radio": { "name": "Radio cổ điển", "note": "Dò tìm đài mình thích cũng là một niềm vui." },
+    "clock": { "name": "Đồng hồ báo thức", "note": "Trước khi có điện thoại thông minh, buổi sáng bắt đầu bằng tiếng chuông reng reng." },
+    "musicbox": { "name": "Hộp nhạc", "note": "Một giai điệu nhỏ xíu có thể gợi lại cả ngàn kỷ niệm." },
+    "phone": { "name": "Điện thoại cổ", "note": "Hồi gọi cho bạn là phải nhớ thuộc lòng số điện thoại." },
+    "arcade": { "name": "Máy chơi game thùng", "note": "Thêm một đồng xu. Thêm một lần thử phá kỷ lục." },
+    "letter": { "name": "Gửi bạn", "note": "Một phong thư nhỏ để lại trên bàn, dành cho người đã sửa lại mọi thứ." }
+  },
+  "letter": {
+    "envelope": "Gửi bạn",
+    "greet": "Gửi bạn thợ sửa thân mến,",
+    "paras": [
+      "Mình là một nhà thiết kế UX sống ở Singapore và rất thích sửa đồ.",
+      "Mình làm trò chơi nhỏ này để cùng tận hưởng niềm vui sửa lại những món đồ cũ quý giá và đánh thức những kỷ niệm đã ngủ quên.",
+      "Cảm ơn bạn đã dành chút thời gian ghé xưởng nhỏ của mình."
+    ],
+    "close": "Cứ tiếp tục sửa đồ nhé!",
+    "sign": "— Vikas"
+  }
+}
