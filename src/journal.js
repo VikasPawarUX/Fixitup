@@ -14,9 +14,16 @@ const FONT = (w, px) => hand(px, w);           // the language's own handwriting
 // outline comes from where the normals turn sharply or the depth jumps (that finds the silhouette and the folds of
 // smooth, rounded shells, which have no sharp edges); the sharp edges add the crisp detail. Returns a canvas
 // holding the lines (white on clear).
+// It never holds the game up: the three pictures are read back from the GPU without waiting for it (a plain read
+// stalls until the GPU has caught up, worst on phones), and the pixel work is done a few milliseconds at a time
+// between frames. On a phone one sketch done at once froze the game for a good half second the first time each
+// object was picked. So it is a promise; the journal prepares the sketches in the background (prepare).
 const TW = 720, TH = 540;
 let target = null;
-export function trace(E, root) {
+const nextFrame = () => new Promise(r => requestAnimationFrame(() => r()));
+// a budget for each slice of pixel work: give the frame back once it is used up
+const slicer = (ms = 5) => { let t = performance.now(); return async () => { if (performance.now() - t > ms) { await nextFrame(); t = performance.now(); } }; };
+export async function trace(E, root) {
   root.updateWorldMatrix(true, true);
   const inv = root.matrixWorld.clone().invert();
   const parts = [], box = new THREE.Box3(), tmp = new THREE.Box3();
@@ -61,22 +68,27 @@ export function trace(E, root) {
 
   target ??= new THREE.WebGLRenderTarget(TW, TH);
   const R = E.r, prev = R.getRenderTarget(), col = R.getClearColor(new THREE.Color()), alpha = R.getClearAlpha();
+  // each pass is drawn and its read-back queued at once (the read is ordered after the draw on the GPU, so the next
+  // pass can reuse the target); the pixels arrive later, without the CPU waiting for the GPU
   const pass = (solidMat, showEdges) => {
     solids.forEach(o => { o.material = solidMat; });
     edges.forEach(o => { o.visible = showEdges; });
     R.setRenderTarget(target); R.setClearColor(0x000000, 0); R.clear(); R.render(scene, cam);
     const px = new Uint8Array(TW * TH * 4);
+    if (R.readRenderTargetPixelsAsync) return R.readRenderTargetPixelsAsync(target, 0, 0, TW, TH, px).then(() => px);
     R.readRenderTargetPixels(target, 0, 0, TW, TH, px);
-    return px;
+    return Promise.resolve(px);
   };
   const normalMat = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
   const depthMat = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
   const hideMat = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 2 });
   const inkMat = new THREE.LineBasicMaterial({ color: 0xffffff });
   edges.forEach(o => { o.material = inkMat; });
-  const N = pass(normalMat, false), D = pass(depthMat, false), L = pass(hideMat, true);
+  const reads = [pass(normalMat, false), pass(depthMat, false), pass(hideMat, true)];
   R.setRenderTarget(prev); R.setClearColor(col, alpha);
+  const [N, D, L] = await Promise.all(reads);
   made.forEach(g => g.dispose()); [normalMat, depthMat, hideMat, inkMat].forEach(m => m.dispose());
+  const slice = slicer();
 
   // find the outline: compare each pixel with its right and lower neighbours
   const out = new Uint8ClampedArray(TW * TH * 4);
@@ -89,15 +101,23 @@ export function trace(E, root) {
     const nd = Math.abs(N[i * 4] - N[j * 4]) + Math.abs(N[i * 4 + 1] - N[j * 4 + 1]) + Math.abs(N[i * 4 + 2] - N[j * 4 + 2]);
     return nd > 150 ? 210 : 0;                                       // a sharp fold
   };
-  for (let y = 0; y < TH - 1; y++) for (let x = 0; x < TW - 1; x++) {
-    const i = y * TW + x;
-    const e = Math.max(edgeAt(i, i + 1), edgeAt(i, i + TW));
-    if (e) { ink(i, e); ink(i + 1, e * 0.6); ink(i + TW, e * 0.6); }
+  for (let y = 0; y < TH - 1; y++) {
+    if (y % 16 === 0) await slice();
+    for (let x = 0; x < TW - 1; x++) {
+      const i = y * TW + x;
+      const e = Math.max(edgeAt(i, i + 1), edgeAt(i, i + TW));
+      if (e) { ink(i, e); ink(i + 1, e * 0.6); ink(i + TW, e * 0.6); }
+    }
   }
+  await slice();
   for (let i = 0; i < TW * TH; i++) if (L[i * 4 + 3]) ink(i, L[i * 4 + 3] * 0.8);   // the crisp sharp edges
   // the drawing's own extent (in canvas rows, top down), so the page can crop to it
   let bx0 = TW, bx1 = 0, by0 = TH, by1 = 0;
-  for (let y = 0; y < TH; y++) for (let x = 0; x < TW; x++) if (out[(y * TW + x) * 4 + 3]) { if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; const yy = TH - 1 - y; if (yy < by0) by0 = yy; if (yy > by1) by1 = yy; }
+  for (let y = 0; y < TH; y++) {
+    if (y % 32 === 0) await slice();
+    for (let x = 0; x < TW; x++) if (out[(y * TW + x) * 4 + 3]) { if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; const yy = TH - 1 - y; if (yy < by0) by0 = yy; if (yy > by1) by1 = yy; }
+  }
+  await slice();
 
   const cv = document.createElement('canvas'); cv.width = TW; cv.height = TH;
   const x = cv.getContext('2d'), img = x.createImageData(TW, TH);
@@ -229,21 +249,54 @@ export function makeJournal(E, mat) {
   mat.add(m);
   let shown = null, form = 'wide', fade = 0, busy = false;
 
+  // traces: level id -> the sketch's canvas once traced (or null: nothing to draw), or the promise of it meanwhile
+  const sketchOf = (level, root) => {
+    if (!traces.has(level.id)) {
+      const p = trace(E, root).catch(() => null).then(cv => { traces.set(level.id, cv); return cv; });
+      traces.set(level.id, p);
+      // the words were shown without it: write the page again, sketch and all, and put it up if it is in view
+      p.then(() => {
+        for (const [key, pg] of pages) if (pg.userData.bare && key.startsWith(level.id + ':')) { pg.dispose(); pages.delete(key); }
+        if (shown === level.id && current) apply(current);
+      });
+    }
+    const v = traces.get(level.id);
+    return v instanceof Promise ? undefined : v;          // undefined: still being traced
+  };
   const pageFor = (level, root, f) => {
     const key = level.id + ':' + f + ':' + lang();
     if (!pages.has(key)) {
-      if (!traces.has(level.id)) traces.set(level.id, trace(E, root));
+      const lines = sketchOf(level, root);
       const k = `objects.${level.id}.`, memory = { name: t(k + 'name', level.memory.name), note: t(k + 'note', level.memory.note) };
-      pages.set(key, page(traces.get(level.id), memory, f));
+      const pg = page(lines ?? null, memory, f);
+      if (lines === undefined) pg.userData.bare = true;    // only the words for now: replaced once the sketch is ready
+      pages.set(key, pg);
     }
     return pages.get(key);
   };
-  const apply = (st) => { m.material.map = st ? pageFor(st.level, st.ctx.root, form) : null; m.material.needsUpdate = true; shown = st?.level.id ?? null; };
+  let current = null;
+  const apply = (st) => { current = st; m.material.map = st ? pageFor(st.level, st.ctx.root, form) : null; m.material.needsUpdate = true; shown = st?.level.id ?? null; };
   const tween = (to, dur) => { const from = fade; return E.tween(dur, k => { fade = from + (to - from) * k; }); };
 
+  let preparing = false;
   return {
     mesh: m,
     get id() { return shown; },
+    // trace every station's sketch in the background, one at a time while the browser is otherwise idle, so a page
+    // is ready by the time its object is picked. `list()` gives the stations still worth tracing, fresh each time
+    async prepare(list) {
+      if (preparing) return;
+      preparing = true;
+      const idle = () => new Promise(r => (window.requestIdleCallback ? requestIdleCallback(() => r(), { timeout: 600 }) : setTimeout(r, 120)));
+      for (;;) {
+        await idle();
+        const st = list().find(s => s?.level.memory && !traces.has(s.level.id));
+        if (!st) break;
+        sketchOf(st.level, st.ctx.root);
+        await traces.get(st.level.id);
+      }
+      preparing = false;
+    },
     // show this station's page; a gentle fade when it changes, at once with snap
     async show(st, snap = false) {
       const id = st?.level.memory ? st.level.id : null;

@@ -360,6 +360,7 @@ function showTitle(on, snap = false) {
 
 function showHome({ snap = false, guide = false } = {}) {
   mode = 'home';
+  setTimeout(prepareJournal, 1500);         // any sketch not traced yet (a station rebuilt, a new one arrived)
   showTitle(true, snap);
   active = -1;
   poki.stop();
@@ -922,12 +923,12 @@ const hand = (() => {
   const el = $('hand');
   let run = 0;
   const at = (x, y, s = 1) => `translate(${x}px, ${y}px) scale(${s})`;
-  const stop = () => { run++; el.getAnimations().forEach(a => a.cancel()); el.classList.add('hidden'); };
+  const stop = () => { run++; el.getAnimations().forEach(a => a.cancel()); el.classList.add('off'); };
   async function loop(spec, r) {
     while (r === run) {
       const a = spec.from();
       el.style.opacity = spec.soft ? '.7' : '';      // a lighter hand where it plays over the work (cleaning)
-      el.classList.remove('hidden');
+      el.classList.remove('off');
       let anim;
       if (spec.kind === 'drag') {
         const b = spec.to();
@@ -965,7 +966,7 @@ const hand = (() => {
       }
       try { await anim.finished; } catch (e) { return; }
       if (r !== run) return;
-      el.classList.add('hidden');   // out of sight between rounds
+      el.classList.add('off');      // out of sight between rounds (still on the page: see #hand in index.html)
       await new Promise(res => setTimeout(res, 500));
     }
   }
@@ -1058,11 +1059,14 @@ document.addEventListener('visibilitychange', () => audio.setPaused(document.hid
 // Opening the game only the objects in and near the first view are built; the rest of the bench follows one per
 // frame once the first picture is up (or all at once on the next showHome, if the player has already left home).
 let later = null;
+// the journal's sketches are traced in the background while the bench sits idle, so no page has to be made at the
+// moment its object is picked (that froze phones for a moment); only stations on the bench, and only at home
+const prepareJournal = () => journal?.prepare(() => (mode === 'home' && !later ? stations.filter(s => s && !s.locked) : []));
 function buildLater() {
   if (!later) return;
   if (mode !== 'home') { later = null; return; }
   const i = later.values().next().value;
-  if (i == null) { later = null; buildTrail(); showTrail(true); highlightNext(); E.watchQuality(1.5); return; }
+  if (i == null) { later = null; buildTrail(); showTrail(true); highlightNext(); E.watchQuality(1.5); prepareJournal(); return; }
   later.delete(i);
   if (!stations[i]) buildStation(i, isFixed(LEVELS[i]), !arrivedLevels().includes(i));
   requestAnimationFrame(buildLater);
