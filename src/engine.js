@@ -259,21 +259,8 @@ export class Engine {
     const room = Math.max(6, Math.min(this.w, this.h) * 0.012);   // on top of the screen's own padding (pad)
     // the parts' real outline: each mesh's outermost points (worked out once per shape), not boxes, whose corners
     // stand well clear of anything round. A tool keeps its resting spot (frameBox), so carrying it moves nothing
-    const pts = (this._guardPts ??= []), bx = (this._guardBox ??= new THREE.Box3()), off = (this._guardOff ??= V()); let n = 0;
     const X0 = left + room, X1 = this.w - right - room, Y0 = top + room, Y1 = this.h - bottom - room;
-    const add = v => (pts[n++] ??= V()).copy(v);
-    for (const o of this.focus) {
-      if (!o) continue;
-      if (o.isVector3) { add(o); continue; }
-      off.set(0, 0, 0);
-      if (o.userData.frameBox) { const fb = o.userData.frameBox; o.userData.frameBox = null; this.bounds([o], bx); o.userData.frameBox = fb; if (bx.isEmpty()) continue; fb.getCenter(off).sub(bx.getCenter(p)); }
-      o.updateWorldMatrix(true, true);
-      o.traverse(m => {
-        if (!m.isMesh || m.userData.fx || !m.visible || !m.geometry?.attributes.position) return;
-        for (let q = m; q; q = q.parent) if (q.userData.noBounds || q.visible === false) return;
-        for (const h of hull(m.geometry)) { add(h); pts[n - 1].applyMatrix4(m.matrixWorld).add(off); }
-      });
-    }
+    const pts = this._guardPts ??= [], n = this._outline(pts);
     for (let it = 0; it < 4; it++) {
       const hh = this.h / 2 / g.ppu, D = hh / Math.tan(THREE.MathUtils.degToRad(this.cam.fov / 2));
       c.fov = this.cam.fov; c.aspect = this.w / this.h; c.position.copy(g.aim).addScaledVector(back, D); c.up.set(0, 1, 0); c.lookAt(g.aim);
@@ -290,18 +277,44 @@ export class Engine {
     }
   }
 
+  // the focused parts' real outline: each mesh's outermost points (worked out once per shape), not boxes, whose
+  // corners stand well clear of anything round or anything low beside something tall. A tool keeps its resting spot
+  // (frameBox), so carrying it moves nothing. Fills `pts` and returns how many it wrote
+  _outline(pts) {
+    const bx = (this._guardBox ??= new THREE.Box3()), off = (this._guardOff ??= V()), p = (this._guardP ??= V()); let n = 0;
+    const add = v => (pts[n++] ??= V()).copy(v);
+    for (const o of this.focus) {
+      if (!o) continue;
+      if (o.isVector3) { add(o); continue; }
+      off.set(0, 0, 0);
+      if (o.userData.frameBox) { const fb = o.userData.frameBox; o.userData.frameBox = null; this.bounds([o], bx); o.userData.frameBox = fb; if (bx.isEmpty()) continue; fb.getCenter(off).sub(bx.getCenter(p)); }
+      o.updateWorldMatrix(true, true);
+      o.traverse(m => {
+        if (!m.isMesh || m.userData.fx || !m.visible || !m.geometry?.attributes.position) return;
+        for (let q = m; q; q = q.parent) if (q.userData.noBounds || q.visible === false) return;
+        for (const h of hull(m.geometry)) { add(h); pts[n - 1].applyMatrix4(m.matrixWorld).add(off); }
+      });
+    }
+    return n;
+  }
+
   // the fit above is flat; through the lens, things far away look smaller than things close by. Refine the zoom and
   // aim so the points' real on-screen extent fills the free area (a few steps settle it)
   _fitPersp(freeW, freeH, margin) {
     const g = this.goal, c = (this._fitCam ??= new THREE.PerspectiveCamera(this.cam.fov, 1, 0.01, 1000));
     const { r, u, back } = this._axes(g.az, g.pol), { top, bottom, left, right } = this.pad, p = V();
+    // what the lens really has to show: the parts' outline (box corners left empty space on a phone's narrow screen
+    // wherever something tall stood beside tools lying flat), or the box when there is no outline to go by
+    let pts = (this._perspPts ??= []), n = this._outline(pts);
+    if (!n) { pts = this._pts; n = pts.length; }
     for (let it = 0; it < 4; it++) {
       const hh = this.h / 2 / g.ppu, D = hh / Math.tan(THREE.MathUtils.degToRad(this.cam.fov / 2));
       c.fov = this.cam.fov; c.aspect = this.w / this.h; c.position.copy(g.aim).addScaledVector(back, D); c.up.set(0, 1, 0); c.lookAt(g.aim);
       c.near = D * 0.2; c.far = D * 4; c.updateProjectionMatrix(); c.updateMatrixWorld();
       let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-      for (const q of this._pts) { p.copy(q).project(c); const sx = (p.x + 1) / 2 * this.w, sy = (1 - p.y) / 2 * this.h; x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy); }
-      // with a point to keep centred (the object on the mat), the extent is measured either side of it
+      for (let i = 0; i < n; i++) { p.copy(pts[i]).project(c); const sx = (p.x + 1) / 2 * this.w, sy = (1 - p.y) / 2 * this.h; x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy); }
+      // with a point to keep centred (`sym`, the object on the mat), the extent is measured either side of it, so the
+      // object stays in the middle of the screen even when the tools beside it reach further out on one side
       let mx = (x0 + x1) / 2;
       if (this.focusOpts.sym) { p.copy(this.focusOpts.sym).project(c); mx = (p.x + 1) / 2 * this.w; const hw = Math.max(mx - x0, x1 - mx); x0 = mx - hw; x1 = mx + hw; }
       const k = Math.min(freeW / Math.max(x1 - x0, 1), freeH / Math.max(y1 - y0, 1)) / margin;

@@ -279,8 +279,10 @@ export default {
   },
 
   layout(portrait) {
+    // on a narrow screen the cassette parks upright on the left below the battery cover's resting spot, the new
+    // batteries and the tray on the right, so nothing overlaps and the player stays in the middle
     return portrait ? {
-      cloth: [-0.55, 0, 2.0], pencil: [0.95, 0.055, 2.0, 0, 0, L], bat1: [-0.55, 0, 2.8], bat2: [-0.55, 0, 3.15], tray: [0.55, 0, 2.98],
+      cloth: [-0.55, 0, 2.0], pencil: [1.0, 0.055, 1.65, 0, 0, L], bat1: [0.47, 0, 2.17], bat2: [0.47, 0, 2.47], tray: [0.5, 0, 3.1],
     } : {
       cloth: [-2.3, 0, -0.6], pencil: [-1.75, 0.055, 0.55, 0, 0, L], bat1: [2.2, 0, -0.75], bat2: [2.2, 0, -0.4], tray: [2.3, 0, 0.6],
     };
@@ -313,13 +315,13 @@ export default {
       t: 'auto', focus: ['cassette'],
       async run(ctx, E, r) {
         const { cassette: tape, player: pl, cloth, pencil } = ctx.nodes;
-        const park = E.portrait ? ctx.lay(-0.3, 0, 2.15) : ctx.lay(-2.3, 0, 0);
+        const park = E.portrait ? ctx.lay(-0.6, 0, 2.75) : ctx.lay(-2.3, 0, 0);
         for (const o of [cloth, pencil]) {
           ctx.loose.delete(o.name); delete ctx.home[o.name]; o.userData.frameBox = null;
           E.move(o, { pos: o.position.clone().add(ctx.lay(o.position.dot(ctx.lay(1, 0, 0)) < 0.3 ? -6 : 6, 0, 0)), dur: 0.5, ez: ease.in }).then(() => { o.visible = false; });
         }
         sfx.slide();
-        await E.move(tape, { pos: park, rot: [0, ctx.az, 0], dur: 0.55, arc: 0.4 });
+        await E.move(tape, { pos: park, rot: [0, ctx.az + (E.portrait ? L : 0), 0], dur: 0.55, arc: 0.4 });
         ctx.root.attach(tape);
         ctx.loose.add('cassette');
         ctx.home.cassette = { pos: tape.position.clone(), quat: tape.quaternion.clone() };

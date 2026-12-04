@@ -206,8 +206,9 @@ export default {
   // the spare knob and speaker lie face up on the mat
   layout(portrait) {
     return portrait ? {
-      driver: [-0.95, 0.085, 2.75, 0, 0, L], dish: [0.05, 0, 2.75], tuneKnob: [0.95, 0, 2.7, 0, -L],
-      newSpeaker: [-0.6, 0.33, 3.6, 0, -L], tray: [0.75, 0, 3.6],
+      // kept within the radio's own width either side, so the radio stays in the middle of a narrow screen
+      driver: [-0.15, 0.085, 2.75, 0, 0, L], dish: [0.3, 0, 2.75], tuneKnob: [0.95, 0, 2.7, 0, -L],
+      newSpeaker: [-0.55, 0.33, 3.75, 0, -L], tray: [0.55, 0, 3.75],
     } : {
       driver: [2.55, 0.085, -0.9, 0, 0, L], dish: [2.45, 0, 0.2], tuneKnob: [2.3, 0, 1.2, 0, -L],
       newSpeaker: [-2.55, 0.33, -0.55, 0, -L], tray: [-2.6, 0, 0.85],

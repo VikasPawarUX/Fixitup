@@ -266,7 +266,9 @@ function playPad() { const s = safe(); return { top: (E.portrait ? 72 : 64) + s.
 // free: during the move between the bench and the mat the view may stand beyond the usual scroll range, so an object
 // at either end of the bench is still centred over its spot on the mat. hold: back home, the view stays just where
 // that move left it (no drift back into range) until the player scrolls or the view glides somewhere by itself.
-const nav = { on: false, x: 0, v: 0, target: null, speed: 2.6, drag: false, reach: 6, portrait: null, free: false, hold: false };
+// after a repair: how fast the view climbs back to the bench (speed) and glides along it to the next object (rate)
+const QUICK = { speed: 3.6, rate: 3.4 };
+const nav = { on: false, x: 0, v: 0, target: null, rate: 2.2, speed: 2.6, drag: false, reach: 6, portrait: null, free: false, hold: false };
 const navPts = [V(), V(), V(), V()];
 function navRange() {
   const { x0, x1 } = benchSpan();
@@ -289,8 +291,8 @@ E.updaters.add(dt => {
   if (nav.target != null) {
     nav.hold = false;
     const t = nav.free ? nav.target : Math.min(hi, Math.max(lo, nav.target));
-    nav.x += (t - nav.x) * (1 - Math.exp(-dt * 2.2));
-    if (Math.abs(t - nav.x) < 0.01) { nav.x = t; nav.target = null; }
+    nav.x += (t - nav.x) * (1 - Math.exp(-dt * nav.rate));
+    if (Math.abs(t - nav.x) < 0.01) { nav.x = t; nav.target = null; nav.rate = 2.2; }
   } else if (!nav.drag) {
     if (nav.v) { nav.x += nav.v * dt; nav.v *= Math.exp(-dt * 3.4); if (Math.abs(nav.v) < 0.03) nav.v = 0; }
     // past either end it eases back, like a soft stop
@@ -342,8 +344,9 @@ function keepSelectedInView() {
 }
 function blendMat(to, dur) { const from = matBlend; return E.tween(dur, t => { matBlend = from + (to - from) * t; }, ease.inOut); }
 const stationX = i => placeOf(i).pos.x;
-// frame the bench (snap: at once). `at` is a point along the bench to glide to (or to start at, with snap)
-function homeFocus(snap = false, at = null) {
+// frame the bench (snap: at once). `at` is a point along the bench to glide to (or to start at, with snap);
+// `speed`: how quickly the view climbs back from the mat
+function homeFocus(snap = false, at = null, speed = 2.6) {
   E.setPad(homePad());
   layoutDecor(workshop, E.portrait, benchSpan());
   const fromPlay = !nav.on;
@@ -356,7 +359,7 @@ function homeFocus(snap = false, at = null) {
     return;
   }
   if (at != null) nav.target = at;
-  if (fromPlay) { nav.speed = 2.6; blendMat(1, 0.9); }
+  if (fromPlay) { nav.speed = speed; blendMat(1, 0.9 * 2.6 / speed); }
   navFocus();
 }
 function viewFor(v = {}) { const p = E.portrait; return { az: (p ? v.azPortrait : undefined) ?? v.az ?? 0, pol: (p ? v.polPortrait : undefined) ?? v.pol ?? 0.42 }; }
@@ -598,7 +601,7 @@ function homeHandler() {
   return {
     down: p => {
       d = { p0: p, x0: nav.x, t0: performance.now(), drag: false, coasting: Math.abs(nav.v) > 0.8 };   // only a swipe's glide eats a tap; the automatic glide never does
-      samples.length = 0; nav.v = 0; nav.target = null; nav.speed = 16;
+      samples.length = 0; nav.v = 0; nav.target = null; nav.rate = 2.2; nav.speed = 16;
       clearHomeHint();
     },
     move: p => {
@@ -643,7 +646,7 @@ $('c').addEventListener('wheel', e => {
   if (mode !== 'home' || nav.drag) return;
   e.preventDefault();
   const dd = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? 400 : 1);
-  nav.target = null; nav.v = 0; nav.speed = 16; nav.hold = false;
+  nav.target = null; nav.rate = 2.2; nav.v = 0; nav.speed = 16; nav.hold = false;
   const [lo, hi] = navRange(), x = nav.x + dd / E.view.ppu;
   nav.x = Math.min(Math.max(hi, nav.x), Math.max(Math.min(lo, nav.x), x));   // from a view held past an end it may only come back in
   hideRefix(); clearHomeHint(); scheduleHomeHint();
@@ -830,10 +833,17 @@ async function finish() {
   $('hud').classList.add('hidden');
   mode = 'moving';
   const i = s.i;
-  homeFocus();
+  // after a repair the trip back and on to the next object is brisker than the player's own way home
+  nav.rate = QUICK.rate;
+  homeward = true;
+  homeFocus(false, null, QUICK.speed);
+  // the view sets off gently and picks up speed over a moment, rather than leaving the mat at full pace
+  nav.speed = QUICK.speed * 0.25; navFocus();
+  E.tween(0.3, t => { if (nav.speed <= QUICK.speed) nav.speed = QUICK.speed * (0.25 + 0.75 * ease.inOut(t)); });
   sfx.whoosh();
+  cardBack();
   const back = placeOf(i);
-  await E.move(s.group, { pos: back.pos, quat: back.quat, scale: back.scale, dur: 0.8, arc: 0.6, ez: ease.inOut });
+  await E.move(s.group, { pos: back.pos, quat: back.quat, scale: back.scale, dur: 0.6, arc: 0.6, ez: ease.inOut });
   nav.free = false;
   sfx.drop();
   const fresh = rebuild(i, true);
@@ -859,18 +869,19 @@ async function arriveNext() {
   admit(next);
   store();
   const i = byId(next), to = placeOf(i);
-  await E.wait(0.4);
-  nav.target = to.pos.x;
-  await E.wait(0.9);
+  await E.wait(0.1);
+  nav.rate = QUICK.rate; nav.target = to.pos.x;
+  await E.wait(0.6);
   let st = stations[i];
   // the colour comes back into it as the padlock note shrinks away
-  if (st?.locked) await Promise.all([E.tween(0.8, t => fade(st, 1 - t), ease.inOut), st.tick && E.tween(0.35, t => st.tick.scale.setScalar(Math.max(0.01, 1 - t * t)))]);
+  if (st?.locked) await Promise.all([E.tween(0.6, t => fade(st, 1 - t), ease.inOut), st.tick && E.tween(0.3, t => st.tick.scale.setScalar(Math.max(0.01, 1 - t * t)))]);
   st = rebuild(i, false);
+  pick(st);                                   // the journal page turns over to it, the card stays where it is
   sfx.drop(); E.squash(st.ctx.nodes.main, 0.08);
   E.ripple(to.pos.clone().add(V(0, 0.05, 0)), 1.1);
   E.sparks(E.bounds([st.ctx.nodes.main]).getCenter(V()).add(V(0, 0.4, 0)), 0.5, 6);
   buildTrail(); showTrail(true);
-  await E.wait(0.4);
+  await E.wait(0.15);
 }
 
 // the letter lies open on the mat: nothing more to do, no score and no celebration. It stays as long as the player
@@ -889,15 +900,15 @@ async function arriveEnding() {
   admit(ENDING);
   store();
   const i = byId(ENDING), to = placeOf(i);
-  await E.wait(0.5);
-  nav.target = to.pos.x;
+  await E.wait(0.2);
+  nav.rate = QUICK.rate; nav.target = to.pos.x;
   // the bench grows by one spot: the mug and the things at its end slide along to make room
   const items = Object.values(workshop.userData.items ?? {}), from = items.map(o => o.position.clone());
   layoutDecor(workshop, E.portrait, benchSpan());
   const dest = items.map(o => o.position.clone());
   items.forEach((o, k) => o.position.copy(from[k]));
-  E.tween(0.9, t => items.forEach((o, k) => o.position.lerpVectors(from[k], dest[k], t)), ease.inOut);
-  await E.wait(1.0);
+  E.tween(0.7, t => items.forEach((o, k) => o.position.lerpVectors(from[k], dest[k], t)), ease.inOut);
+  await E.wait(0.7);
   const st = rebuild(i, false), g = st.group, p0 = g.position.clone(), r0 = g.rotation.clone();
   await E.tween(1.3, t => {
     const k = ease.out(t), sway = Math.sin(t * Math.PI * 2.2) * (1 - t);
@@ -907,11 +918,18 @@ async function arriveEnding() {
   g.position.copy(p0); g.rotation.copy(r0);
   sfx.rustle(); E.squash(st.ctx.nodes.main, 0.05);
   buildTrail(); showTrail(true);
-  await E.wait(0.5);
+  await E.wait(0.25);
 }
 
 // back to the bench: the object rises straight up to its spot while the view climbs back to the bench, its sideways
 // position unchanged; scrolling and tapping come back only once both have arrived
+// the card and the object's journal page come back while it is still on its way to the shelf (the reverse of
+// choosing it), not once it has landed (showHome then finds them already up). Used by the home button and after a
+// repair, where the page then simply changes to the next object's as that one comes to life
+function cardBack() {
+  E.wait(0.12).then(() => { if (mode !== 'moving') return; showTitle(true); journal?.show(selectedStation()); });
+}
+
 async function goHome() {
   if (mode !== 'play') return;
   runner?.stop(); runner = null;
@@ -931,9 +949,7 @@ async function goHome() {
   homeFocus();
   nav.speed = 3.4;
   sfx.whoosh();
-  // the card and the object's journal page come back while it is still on its way (the reverse of choosing it),
-  // not once it has landed (showHome then finds them already up)
-  E.wait(0.12).then(() => { if (mode !== 'moving') return; showTitle(true); journal?.show(selectedStation()); });
+  cardBack();
   await E.move(st.group, { pos: back.pos, quat: back.quat, scale: back.scale, dur: 0.8, arc: 0.6, ez: ease.inOut });
   sfx.drop(); E.squash(st.ctx.nodes.main, 0.05);
   if (st.tick) st.tick.visible = true;
