@@ -243,7 +243,8 @@ export default {
     { t: 'place', items: ['newFlash'], slots: ['flashSlot'], focus: ['cam', 'newFlash'], onSnap: () => sfx.plug() },
     { t: 'place', items: ['hatch'], slots: ['hatchSlot'], focus: ['cam', 'hatch'], onSnap: () => sfx.close() },
     {
-      t: 'tap', item: 'door', press: false, focus: ['cam', 'film'],
+      // the film door: a hand shows straight away how to open it (closing it again needs no such prompt)
+      t: 'tap', item: 'door', press: false, teach: true, focus: ['cam', 'film'],
       async run(ctx, E) { sfx.open(); await E.tween(0.4, t => { ctx.nodes.door.rotation.x = 1.5 * t; }, ease.out); },
     },
     { t: 'place', items: ['film'], slots: ['filmSlot'], struggle: 3, focus: ['cam', 'film'], onSnap: () => sfx.whirr(0.4) },
@@ -255,7 +256,7 @@ export default {
       },
     },
     {
-      t: 'tap', item: 'shutter', depth: 0.03, focus: (ctx) => ['cam', ctx.nodes.cam.localToWorld(V(0, 2.15, -0.2))],
+      t: 'tap', item: 'shutter', depth: 0.03, reach: 66, focus: (ctx) => ['cam', ctx.nodes.cam.localToWorld(V(0, 2.15, -0.2))],
       async run(ctx, E) {
         const cam = ctx.nodes.cam;
         sfx.charge();

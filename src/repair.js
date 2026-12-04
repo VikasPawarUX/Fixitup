@@ -638,28 +638,35 @@ export class Repair {
     const E = this.E, o = this.n(s.item);
     E.glow(o, true);
     this._setHint({ kind: 'tap', from: () => E.toScreen(o.getWorldPosition(V())) });
+    // `reach` (px, phones only): a wider invisible touch area round a small button, the button itself unchanged
+    const reach = E.mobile ? Math.max(54, s.reach ?? 0) : 40;
+    let pressed = false;
     return new Promise(resolve => {
-      E.handler = {
-        down: async p => {
-          this._acted();
-          if (!E.pick(p.x, p.y, [o], E.mobile ? 54 : 40)) { this._miss(p); return; }
-          E.handler = null;
-          E.glow(o, false);
-          sfx.press();
-          if (s.press !== false) {
-            const y0 = o.position.y, depth = s.depth ?? 0.03;
-            await E.tween(0.07, t => { o.position.y = y0 - depth * t; });
-            await E.tween(0.16, t => { o.position.y = y0 - depth * (1 - t); }, ease.out);
-          }
-          E.ripple(o.getWorldPosition(V()), 0.18, 3);
-          this._tick();
-          // done with the press: no hint is waiting any more, so the idle hand cannot turn up in the middle of what the
-          // tap plays out (the music box's long finale outlasted the idle wait and the hand pointed at the open lid)
-          this._setHint(null);
-          if (s.run) await s.run(this.ctx, this.E, this);
-          resolve();
-        },
+      const down = async p => {
+        if (pressed) return;                     // one press only: a second tap can never start it again
+        this._acted();
+        if (!E.pick(p.x, p.y, [o], reach)) { this._miss(p); return; }
+        pressed = true;
+        E.handler = null;
+        E.glow(o, false);
+        // the press answers at once: the click, the ring round the button and the buzz all come with the touch,
+        // then the button goes down and back up
+        sfx.press();
+        E.ripple(o.getWorldPosition(V()), 0.18, 3);
+        this._tick();
+        if (s.press !== false) {
+          const y0 = o.position.y, depth = s.depth ?? 0.03;
+          await E.tween(0.07, t => { o.position.y = y0 - depth * t; });
+          await E.tween(0.16, t => { o.position.y = y0 - depth * (1 - t); }, ease.out);
+        }
+        // done with the press: no hint is waiting any more, so the idle hand cannot turn up in the middle of what the
+        // tap plays out (the music box's long finale outlasted the idle wait and the hand pointed at the open lid)
+        this._setHint(null);
+        if (s.run) await s.run(this.ctx, this.E, this);
+        resolve();
       };
+      // `extra`: a tap from a second finger while another one is already on the screen counts just the same
+      E.handler = { down, extra: down };
     });
   }
 

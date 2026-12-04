@@ -375,7 +375,9 @@ export class Engine {
     const cv = this.canvas;
     const pos = e => ({ x: e.clientX, y: e.clientY, touch: e.pointerType !== 'mouse' });
     cv.addEventListener('pointerdown', e => {
-      if (this.pointerId !== null) return;
+      // one finger drives the game at a time; another finger landing meanwhile (often a thumb resting on the screen's
+      // edge while holding the phone) is offered to the step as an extra tap, so a button still answers to it
+      if (this.pointerId !== null) { if (e.pointerType !== 'mouse') this.handler?.extra?.(pos(e)); return; }
       this.pointerId = e.pointerId;
       this.outline.poke();
       try { cv.setPointerCapture(e.pointerId); } catch (_) {}

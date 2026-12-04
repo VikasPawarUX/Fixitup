@@ -1141,9 +1141,9 @@ function buildLater() {
   if (first === want) await within(document.fonts?.ready, 1000);   // (all fonts in: but not when one is known to be stalled)
   performance.mark('fx:fonts');
   writeTitle(E, workshop);   // the name written on the cutting mat (it needs the handwriting font)
-  // each page's title starts with the object's place in the journey, as numbered on the bench ("7/10"); the envelope has none
-  const repairs = LEVELS.filter(l => !l.ending).length;
-  journal = makeJournal(E, workshop.userData.mat, l => (l.ending ? '' : `${rank(l.id) + 1}/${repairs}`));   // and the workshop journal beside it
+  // the workshop journal beside it. Page titles are the object's name alone: the "7/10 · " count in front is off for
+  // now (to bring it back, pass makeJournal a third argument: l => (l.ending ? '' : `${rank(l.id) + 1}/10`))
+  journal = makeJournal(E, workshop.userData.mat);
   perf.mark('journal');
   {
     const g = known(selectedId) ? byId(selectedId) : nextUp() ?? arrivedLevels().at(-1) ?? 0, gx = stationX(g);

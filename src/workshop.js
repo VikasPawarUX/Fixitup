@@ -227,7 +227,7 @@ function paintCard(x, W, H) {
   const by = B - 190;
   signature(x, X0 + 10, by - 40, '#1d3f5c');
   x.font = '700 64px Kalam, "Bradley Hand", cursive'; x.fillStyle = 'rgba(31,86,112,.85)';
-  x.fillText('Vikas Pawar', X0, by + 100);
+  x.fillText('Repairing with care.', X0, by + 100);
   // the details, bottom right, each behind a small amber dot
   x.textAlign = 'right'; x.font = '700 54px Kalam, "Bradley Hand", cursive';
   const lines = ['Radios · Cameras · Clocks', 'Consoles · Cassettes · Records', 'No job too small'];
