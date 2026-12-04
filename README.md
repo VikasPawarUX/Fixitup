@@ -42,7 +42,7 @@ Debug URL flags: `?play` (start on the bench), `?home` (start on the home screen
 ./build.sh
 ```
 
-This writes `build/fix-it-up.zip`. It is the same game with the Poki SDK script added.
+This writes `build/fix-it-up-v<version>.zip`, named after the version shown at the bottom of Settings, then moves that version on by one for the next build. It is the same game with the Poki SDK script added.
 Every build starts fresh: the page carries a build stamp and keeps its save under it, so no progress from an earlier
 upload carries over (only the first object unlocked). Once the game is live, build updates with
 `./build.sh --keep-saves` so players keep their progress.

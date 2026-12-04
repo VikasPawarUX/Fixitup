@@ -201,6 +201,78 @@ function beam() {
 }
 
 // the buggy's lap of the mat: an ellipse round the remote, wheels turning, nose following the curve
+// where the buggy and its remote stand on the shelf (and where the finale parks them)
+const SHELF = { car: { pos: V(0, 0, -0.45), yaw: -0.08 }, remote: { pos: V(0.25, 0, 1.25), yaw: 0.12 } };
+
+// the end of the finale, the same for every screen: from wherever the lap left it, the buggy pulls away the way it
+// was heading and drives a smooth curve to its shelf spot, wheels slowing as it rolls in; the remote slides to its
+// own spot meanwhile, and the lamps, their beam and the remote's light fade out. It arrives facing the way it faces
+// on the shelf whenever a gentle curve allows that (a wide screen, where the lap ends off to the side); where the
+// lap ends straight above the spot (a tall screen) no gentle curve can, so it arrives a little across and swings
+// its nose round the last of the way as it settles, a small drift into the parking space
+const fwd = y => V(Math.cos(y), 0, -Math.sin(y));                     // the buggy's nose (yaw as onLap gives it)
+function bez(P, t, out) { const u = 1 - t; return out.set(0, 0, 0).addScaledVector(P[0], u * u * u).addScaledVector(P[1], 3 * u * u * t).addScaledVector(P[2], 3 * u * t * t).addScaledVector(P[3], t * t * t); }
+function parkPath(p0, y0, p3, y3) {
+  const a = V(), b = V(), c = V(), N = 80;
+  // the tightest turn on a curve (its smallest radius), from three nearby points at a time; 0 for a curve that
+  // doubles back on itself anywhere (it would overshoot the spot and the nose would flip round)
+  const tightest = P => {
+    let r = Infinity;
+    for (let i = 1; i < N; i++) {
+      bez(P, (i - 1) / N, a); bez(P, i / N, b); bez(P, (i + 1) / N, c);
+      if ((b.x - a.x) * (c.x - b.x) + (b.z - a.z) * (c.z - b.z) <= 0) return 0;
+      const ab = a.distanceTo(b), bc = b.distanceTo(c), ca = c.distanceTo(a);
+      const area = Math.abs((b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x)) / 2;
+      if (area > 1e-12) r = Math.min(r, ab * bc * ca / (4 * area));
+    }
+    return r;
+  };
+  let best = null;
+  for (const deg of [0, 15, -15, 30, -30, 45, -45, 60, -60, 75, -75, 90, -90]) {
+    const ya = y3 + deg * Math.PI / 180;
+    let top = null;
+    for (let k0 = 0.4; k0 <= 2.01; k0 += 0.2) for (let k3 = 0.4; k3 <= 2.01; k3 += 0.2) {
+      const P = [p0, p0.clone().addScaledVector(fwd(y0), k0), p3.clone().addScaledVector(fwd(ya), -k3), p3];
+      const r = tightest(P);
+      if (!top || r > top.r) top = { P, r, drift: deg };
+    }
+    if (top.r >= 0.28) return top;                                      // the least drift that drives gently
+    if (!best || top.r > best.r) best = top;
+  }
+  return best;
+}
+
+// worked out while the buggy waits at the start of its lap (where the lap also ends), so the search never costs a
+// frame in the middle of the motion
+function planPark(ctx) {
+  const { p, yaw } = onLap(ctx, lapPath(ctx.portraitPlay).th0);
+  return parkPath(p, yaw, SHELF.car.pos.clone(), SHELF.car.yaw);
+}
+
+async function parkOnShelf(ctx, E, glow, path) {
+  const { car: c, remote: r } = ctx.nodes;
+  const y3 = SHELF.car.yaw, P = path.P;
+  const q = V(), d = V();
+  E.move(r, { pos: SHELF.remote.pos.clone(), rot: [0, SHELF.remote.yaw, 0], dur: 0.8, ez: ease.inOut });
+  const led = r.userData.led, lamps = c.userData.lamps, e0 = led.emissiveIntensity, l0 = lamps.emissiveIntensity, g0 = glow.material.opacity;
+  let along = c.rotation.y;
+  const settleFrom = path.drift ? 0.4 : 0.85;                         // where the nose starts turning to its shelf heading
+  await E.tween(1.6, t => {
+    const s = ease.inOut(t);                                         // (the lap slows to a stop: pull away gently)
+    c.position.copy(bez(P, s, q));
+    // nose along the curve, then round to the shelf heading (the short way) as it settles
+    if (s < 0.995) { bez(P, Math.min(1, s + 0.01), d).sub(q); if (d.lengthSq() > 1e-10) { let y = Math.atan2(-d.z, d.x); while (y - along > Math.PI) y -= Math.PI * 2; while (y - along < -Math.PI) y += Math.PI * 2; along = y; } }
+    const yEnd = y3 + Math.PI * 2 * Math.round((along - y3) / (Math.PI * 2)), w = Math.max(0, Math.min(1, (s - settleFrom) / (1 - settleFrom)));
+    c.rotation.set(0, along + (yEnd - along) * w * w * (3 - 2 * w), 0);
+    ctx.rolling = 14 * Math.sin(Math.PI * s);
+    const f = Math.max(0, 1 - t * 1.4);
+    lamps.emissiveIntensity = l0 * f; glow.material.opacity = g0 * f; led.emissiveIntensity = e0 * f;
+  }, ease.lin);
+  c.position.copy(SHELF.car.pos); c.rotation.set(0, y3, 0);
+  ctx.rolling = 0;
+  glow.removeFromParent(); glow.geometry.dispose(); glow.material.dispose();
+}
+
 function lapPath(portrait) { return portrait ? { rx: 1.75, rz: 2.35, th0: -L } : { rx: 2.75, rz: 1.85, th0: Math.PI }; }
 function onLap(ctx, th) {
   const { rx, rz } = lapPath(ctx.portraitPlay);
@@ -220,8 +292,8 @@ export default {
     const c = car(E, fixed), r = remote(E, fixed);
     c.name = 'car'; r.name = 'remote';
     obj.add(c, r);
-    c.position.set(0, 0, -0.45); c.rotation.y = -0.08;
-    r.position.set(0.25, 0, 1.25); r.rotation.y = 0.12;
+    c.position.copy(SHELF.car.pos); c.rotation.y = SHELF.car.yaw;
+    r.position.copy(SHELF.remote.pos); r.rotation.y = SHELF.remote.yaw;
     const nodes = { main: obj, car: c, remote: r, ...c.userData.screws, shell: c.userData.shell, motorPlug: c.userData.lead, power: r.userData.power, rcover: r.userData.cover };
     let spin = 0;
     for (const w of Object.values(c.userData.wheels)) w.userData.spinner = true;   // turning on its own axis: its shadow does not change, so it never asks for the shadows to be redrawn (engine _shadows)
@@ -311,6 +383,7 @@ export default {
         const { car: c, remote: r } = ctx.nodes;
         r.userData.led.emissiveIntensity = 2.2;
         sfx.beep();
+        const park = planPark(ctx);
         await E.wait(0.25);
         // lights on, motor up, one lap of the mat
         const glow = beam(); c.add(glow);
@@ -322,8 +395,11 @@ export default {
           const { p, yaw } = onLap(ctx, th0 + Math.PI * 2 * ease.inOut(t));
           c.position.copy(p); c.rotation.set(0, yaw, Math.sin(t * Math.PI * 6) * 0.015);
         }, ease.lin);
-        ctx.rolling = 0;
         c.rotation.z = 0;
+        // then home: the buggy drives on round a smooth curve and parks exactly where it stands on the shelf, the
+        // remote glides to its own shelf spot and the lights go down, so going back to the shelf changes nothing
+        // (the same ending whichever way round the screen is; only the lap is sized to the screen)
+        await parkOnShelf(ctx, E, glow, park);
         E.squash(c, 0.05);
         await E.wait(0.4);
       },

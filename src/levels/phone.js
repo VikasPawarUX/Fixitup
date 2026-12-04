@@ -228,8 +228,9 @@ export default {
     { t: 'move', item: 'handset', open: true, to: aside, focus: (ctx, E) => ['phone', ctx.root.localToWorld(aside(ctx, E).pos.clone())] },
     { t: 'tool', tool: 'driver', at: ['screwL', 'screwR'], mode: 'out', dish: 'dish', focus: ['phone', 'driver', 'dish'] },
     {
+      // the cover is set down beside the phone; in portrait, in the gap between the cord's plugs and the screwdriver and dish
       t: 'pull', item: 'casing', dir: [0, 1, 0], dist: 0.45, sound: 'open', focus: ['phone'],
-      before: (ctx, E, r) => { r.step.rest = E.portrait ? [0.2, 0, 2.3] : [-2.2, 0, -0.5]; r.step.restRot = E.portrait ? [0, 0, 0] : [0, L, 0]; },
+      before: (ctx, E, r) => { r.step.rest = E.portrait ? [-0.3, 0, 2.3] : [-2.2, 0, -0.5]; r.step.restRot = E.portrait ? [0, 0, 0] : [0, L, 0]; },
       after: (ctx) => loosen(ctx, 'casing'),
     },
     { t: 'remove', item: 'oldBell', to: 'tray', at: [0, 0.02, 0], atRot: [0, 0.4, 0], focus: ['phone', 'tray'] },
