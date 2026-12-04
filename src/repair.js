@@ -15,13 +15,14 @@
 import { THREE } from './kit.js';
 import { V, ease } from './engine.js';
 import { sfx } from './sfx.js';
+import { haptics } from './haptics.js';
 import { spinGuide } from './spin.js';
 import { ripple } from './ripple.js';
 import { slotRings } from './slotring.js';
 
 const LIFT = 0.42;
 const Q = (x = 0, y = 0, z = 0) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z));
-const actions = s => s.t === 'tool' ? s.at.length : s.t === 'place' ? s.slots.length : s.t === 'auto' ? 0 : 1;
+const actions = s => s.t === 'tool' ? s.at.length : s.t === 'place' ? s.slots.length : s.t === 'remove' && s.items ? s.items.length : s.t === 'auto' ? 0 : 1;
 
 // a soft round glow (white in the middle, fading to nothing at the edge), made once and shared
 let glowTex = null;
@@ -40,9 +41,10 @@ export class Repair {
     this.dead = false; this.snaps = 0; this.idle = 0; this.hintSpec = null; this.hintShown = false; this.firstRun = !!hooks.firstRun;
     this.done = 0; this.total = level.steps.reduce((n, s) => n + actions(s), 0);
     this._idle = dt => {
-      if (this.E.pointerId !== null || !this.hintSpec || this.dead || this.drag) { this.idle = 0; return; }
+      const trying = this.struggle && this.drag && this.drag.ok && !this.drag.hot;   // carrying the right part, not there yet
+      if (!trying && (this.E.pointerId !== null || !this.hintSpec || this.dead || this.drag)) { this.idle = 0; return; }
       this.idle += dt;
-      const wait = this.firstRun && this.done < 2 ? 1.4 : 5.5;
+      const wait = this.hintWait ?? (this.firstRun && this.done < 2 ? 1.4 : 5.5);
       if (this.idle > wait && !this.hintShown) { this.hintShown = true; this.hooks.hint?.(this.hintSpec); }
     };
     E.updaters.add(this._idle);
@@ -93,7 +95,14 @@ export class Repair {
       this._focus(s);
       if (s.before) await s.before(this.ctx, this.E, this);
       if (this.dead) return;
+      // `teach` (an early level's first go at a gesture): the hand shows the moment the part lights up, and if the
+      // player lets go without doing it, it comes straight back instead of after the usual idle wait
+      this.hintWait = s.teach ? 0.6 : s.struggle ?? null;
+      // struggle (seconds): the hand also comes once the player has been carrying the part about that long without
+      // getting it in, and shows over the drag (as well as after that long idle)
+      this.struggle = !!s.struggle;
       await this[s.t](s);
+      this.hintWait = null; this.struggle = false;
       this._spotsEnd();
       if (this.dead) return;
       this._setHint(null);
@@ -109,7 +118,7 @@ export class Repair {
   // the screen turned: frame the current step again (never while a part is held)
   refocus() { if (this.step && !this.drag && !this.dead) this._focus(this.step); }
 
-  _tick() { this.done++; this.hooks.progress?.(this.done, this.total); }
+  _tick() { haptics.step(); this.done++; this.hooks.progress?.(this.done, this.total); }
 
   _focus(s, extra = {}) {
     const names = s.focus ?? this.ctx.focus ?? ['main'];
@@ -118,7 +127,11 @@ export class Repair {
     // close-up steps (zoom) move in on the detail and dim everything else a little
     if (!s.zoom) for (const k of Object.keys(this.ctx.home)) { const o = this.n(k); if (o?.userData.frameBox && !list.includes(o)) list.push(o); }
     const view = this.ctx.viewNow ?? {};
-    this.E.setFocus(list, { ...view, ...(s.zoom ? {} : { sym: (this.ctx.symAt?.() ?? this.ctx.root.getWorldPosition(V())) }), ...(s.zoom ?? {}), ...extra });
+    // on a phone the parts nearest the lens (lowest on screen) look a good deal bigger than a flat fit allows for,
+    // and there is no spare room round the edges: fit what the lens really shows, so nothing hangs off the screen
+    // (desktop keeps the framing it has always had)
+    const persp = (this.E.portrait || this.E.mobile) && !s.zoom ? { persp: true } : {};
+    this.E.setFocus(list, { ...view, ...persp, ...(s.zoom ? {} : { sym: (this.ctx.symAt?.() ?? this.ctx.root.getWorldPosition(V())) }), ...(s.zoom ?? {}), ...extra });
     this.E.setDim(s.dim ?? !!s.zoom);
   }
 
@@ -276,11 +289,15 @@ export class Repair {
   }
 
   // snap a part into a slot: glide in, click, a small bounce and ring
-  async snapInto(o, slot, { dur = 0.2, sound = true, arc = 0 } = {}) {
+  // via: a point (in the slot's parent) to line up at first, then slide on in from there (a pack into its bay)
+  async snapInto(o, slot, { dur = 0.2, sound = true, arc = 0, via = null } = {}) {
     const E = this.E;
     slot.parent.attach(o);
     o.userData.busy = true;
-    await E.move(o, { pos: slot.pos, quat: slot.quat, dur, arc, ez: ease.out });
+    if (via) {
+      await E.move(o, { pos: via, quat: slot.quat, dur: 0.18, arc: 0.06, ez: ease.out });
+      await E.move(o, { pos: slot.pos, quat: slot.quat, dur: 0.34, ez: ease.inOut });
+    } else await E.move(o, { pos: slot.pos, quat: slot.quat, dur, arc, ez: ease.out });
     o.userData.busy = false;
     if (sound) sfx.snap(this.snaps++);
     const b = E.bounds([o]);
@@ -310,11 +327,13 @@ export class Repair {
       const drag = this._dragStep({
         items: s.items,
         targets: o => slots.filter(sl => !sl.filled && (!sl.kind || sl.kind === o.userData.kind)).map(sl => ({
-          pos: () => sl.parent.localToWorld(sl.pos.clone()), sl, px: sl.px, beacon: sl.beacon,
-          ghost: { src: sl.src ?? o, parent: sl.parent, pos: sl.pos, quat: sl.quat },
+          // a slot deep inside the object (entry: where its opening is) is aimed at, shown and hinted at its
+          // opening, with the part's ghost half way in; once dropped there the part slides on in by itself
+          pos: () => sl.parent.localToWorld((sl.entry ?? sl.pos).clone()), sl, px: sl.px, beacon: sl.beacon,
+          ghost: { src: sl.src ?? o, parent: sl.parent, pos: sl.entry ?? sl.pos, quat: sl.quat },
         })),
       });
-      if (first && s.hintNow) this._hintSoon();
+      if ((first && s.hintNow) || s.teach) this._hintSoon();       // teach: every part, not just the first
       first = false;
       const { obj, target } = await drag;
       if (this.dead) return;
@@ -323,7 +342,7 @@ export class Repair {
       obj.userData.done = true;
       obj.userData.frameBox = null;
       this.ctx.loose.delete(obj.name);
-      await this.snapInto(obj, target.sl);
+      await this.snapInto(obj, target.sl, { via: target.sl.entry });
       this._tick();
       if (s.onSnap) await s.onSnap(obj, target.sl, this.ctx, this.E);
     }
@@ -337,7 +356,7 @@ export class Repair {
       targets: () => [{ pos: () => slot.parent.localToWorld(slot.pos.clone()), ghost: { src: o, parent: slot.parent, pos: slot.pos, quat: slot.quat }, px: 90 }],
     });
     // a cover whose last screw just came out (and has lifted free), or a step marked hintNow: no idle wait for the hand
-    if (this.loosened === o || s.hintNow) { this.loosened = null; this._hintSoon(); }
+    if (this.loosened === o || s.hintNow || s.teach) { this.loosened = null; this._hintSoon(); }
     const { obj } = await drag;
     if (this.dead) return;
     s.open ? sfx.open() : sfx.close();
@@ -488,6 +507,7 @@ export class Repair {
     const hintTo = () => (free && s.rest ? o.parent.localToWorld(V(...s.rest)) : worldEnd());
     E.glow(o, true);
     this._setHint({ kind: 'drag', from: () => E.toScreen(o.getWorldPosition(V())), to: () => E.toScreen(hintTo()) });
+    if (this.loosened === o || s.hintNow || s.teach) { this.loosened = null; this._hintSoon(); }   // freed by its screws: no idle wait
     return new Promise(resolve => {
       let d = null;
       E.handler = {
@@ -533,27 +553,47 @@ export class Repair {
     });
   }
 
-  remove(s) {
-    const E = this.E, o = this.n(s.item), tray = this.n(s.to);
-    E.glow(o, true);
-    const trayPos = () => tray.localToWorld(V(...(s.at ?? [0, 0.12, 0])));
-    this._setHint({ kind: 'drag', from: () => E.toScreen(o.getWorldPosition(V())), to: () => E.toScreen(trayPos()) });
-    this._spots([{ pos: trayPos, part: o }]);
-    if (s.hintNow) this._hintSoon();
+  // Lift a part out and drop it in a tray. `item` is one part; `items` several, taken out in any order (each one
+  // glowing until it is out, the hand showing the first still in), with `at`/`atRot` then keyed by part name so each
+  // has its own spot in the tray. Once in the tray a part stays in view but is no longer handled. Teach once: the
+  // hand (hintNow) shows only for the first part; the rest just glow, and the hand comes back after 3 s idle.
+  async remove(s) {
+    if (!s.items) return this._removeOne(s, [s.item]);
+    const left = [...s.items];
+    try {
+      while (left.length && !this.dead) {
+        const o = await this._removeOne(s, left, left.length === s.items.length || s.teach);
+        left.splice(left.indexOf(o.name), 1);
+        this.hintWait = s.teach ? 0.6 : 3;
+      }
+    } finally { this.hintWait = s.teach ? 0.6 : null; }
+  }
+  _removeOne(s, names, teach = true) {
+    const E = this.E, tray = this.n(s.to), objs = names.map(k => this.n(k)), many = !!s.items;
+    const atOf = o => (many ? s.at?.[o.name] : s.at) ?? [0, 0.12, 0], rotOf = o => (many ? s.atRot?.[o.name] : s.atRot);
+    const first = objs[0];
+    const trayPos = (o = first) => tray.localToWorld(V(...atOf(o)));
+    const glowAll = on => { for (const x of objs) E.glow(x, on); };
+    glowAll(true);
+    this._setHint({ kind: 'drag', from: () => E.toScreen(first.getWorldPosition(V())), to: () => E.toScreen(trayPos()) });
+    this._spots([{ pos: trayPos, part: first }]);
+    if ((s.hintNow || s.teach) && teach) this._hintSoon();
     return new Promise(resolve => {
-      let d = null;
+      let d = null, o = null;
       E.handler = {
         down: p => {
           this._acted();
-          if (!E.pick(p.x, p.y, [o])) { this._miss(p); return; }
-          E.glow(o, false);
+          o = E.pick(p.x, p.y, objs);
+          if (!o) { this._miss(p); return; }
+          glowAll(false);
           E.frozen = true;
           d = this._lift(o, p);
           d.start = o.getWorldPosition(V());
           this.spotRings?.show(true);
           d.up = dt => { o.position.lerp(d.want.clone().addScaledVector(d.off, d.offK *= Math.exp(-dt * 9)), 1 - Math.exp(-dt * 20)); };
           E.updaters.add(d.up);
-          this.guideH = E.guide(trayPos, () => o.getWorldPosition(V()));
+          const dest = () => trayPos(o);
+          this.guideH = E.guide(dest, () => o.getWorldPosition(V()));
         },
         move: p => {
           if (!d) return;
@@ -567,11 +607,13 @@ export class Repair {
               sfx.whoosh();
               E.raise(o, false);
               tray.attach(o);
-              await E.move(o, { pos: V(...(s.at ?? [0, 0.12, 0])), quat: s.atRot ? Q(...s.atRot) : o.quaternion, dur: 0.45, arc: 0.6 });
+              const at = atOf(o), rot = rotOf(o);
+              await E.move(o, { pos: V(...at), quat: rot ? Q(...rot) : o.quaternion, dur: 0.45, arc: 0.6 });
+              o.userData.done = true;
               sfx.drop();
               E.squash(o, 0.08);
               this._tick();
-              resolve();
+              resolve(o);
             })();
           }
         },
@@ -583,7 +625,7 @@ export class Repair {
           this._clearGuides();
           sfx.back();
           await this.back(o, origin, 0.25);
-          E.glow(o, true);
+          glowAll(true);
         },
       };
     });

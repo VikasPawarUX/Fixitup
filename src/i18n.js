@@ -53,7 +53,15 @@ export function wrapLines(x, text, width) {
 export const supported = c => LANGS.some(([k]) => k === c);
 
 const dir = new URL('../assets/locales/', import.meta.url);
-const load = c => fetch(new URL(`${c}.json`, dir)).then(r => (r.ok ? r.json() : null)).catch(() => null);
+// (given up after 8 s, so a stalled request can never hold the game on its loading screen: English stands in)
+// (each file is fetched once: a later ask, such as setLang after prepare, gets the same answer; one that failed is
+// tried afresh next time)
+const files = {};
+const load = c => files[c] ??= (() => {
+  const ac = typeof AbortController === 'function' ? new AbortController() : null, t = ac && setTimeout(() => ac.abort(), 8000);
+  return fetch(new URL(`${c}.json`, dir), ac ? { signal: ac.signal } : undefined).then(r => (r.ok ? r.json() : null)).catch(() => null)
+    .then(d => { if (!d) delete files[c]; return d; }).finally(() => clearTimeout(t));
+})();
 let en = null, cur = null, code = 'en', ask = 0;
 
 // the browser's preferred language, if we have it (any Portuguese gets Brazilian Portuguese), else English
@@ -75,6 +83,18 @@ export const lang = () => code;
 
 const text = o => (typeof o === 'string' ? o : o && typeof o === 'object' ? Object.values(o).map(text).join(' ') : '');
 
+// get a language ready without switching to it: its words and every letter of its handwriting. Resolves true once
+// it can be shown at once (setLang then has nothing left to wait for), false if its file could not be had.
+export function prepare(c) {
+  if (!supported(c)) c = 'en';
+  return Promise.all([load('en'), c === 'en' ? null : load(c)]).then(([e, d]) => {
+    const words = c === 'en' ? e : d;
+    if (!words) return false;
+    const h = HANDS[c];
+    return Promise.all([document.fonts?.load('700 40px Kalam', text(words)), h && document.fonts?.load(`700 40px ${h.family}`, text(words))]).then(() => true);
+  }).catch(() => false);
+}
+
 // switch language: fetch its words (and English once, for anything missing), make sure the handwriting has all
 // its letters, then rewrite the page's labels. Resolves with the language actually in use.
 export async function setLang(c) {
@@ -88,7 +108,8 @@ export async function setLang(c) {
   code = c;
   document.documentElement.lang = c;
   // the handwriting with every letter this language needs (its own font is only ever fetched here, once chosen)
-  await Promise.all([document.fonts?.load('700 40px Kalam', text(cur)), HANDS[c] && document.fonts?.load(hand(40), text(cur))]).catch(() => {});
+  const fonts = Promise.all([document.fonts?.load('700 40px Kalam', text(cur)), HANDS[c] && document.fonts?.load(hand(40), text(cur))]).catch(() => {});
+  await Promise.race([fonts, new Promise(r => setTimeout(r, 6000))]);   // a font that never comes: write with what there is
   if (mine !== ask) return code;
   localiseDom();
   return c;

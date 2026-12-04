@@ -160,8 +160,11 @@ function sketch(x, lines, bx, by, bw, bh, rnd) {
 const AMBER = '#e9b13a', NAVY = '#163a4e';
 function words(x, memory, at, y, width, align, size, rnd) {
   x.textAlign = 'left'; x.textBaseline = 'alphabetic';
-  const ns = size * 1.45;
+  let ns = size * 1.45;
   x.font = FONT(700, ns);
+  // a title too wide with its number in front ("7/10 · ") is written a little smaller, its note left as it was
+  const over = (x.measureText(memory.name).width + ns * 0.38 * 2.1 + size * 0.9) / width;
+  if (over > 1) { ns /= over; x.font = FONT(700, ns); }
   const nw = x.measureText(memory.name).width, padX = ns * 0.38;
   const left = align === 'center' ? at - nw / 2 : at + padX;
   // the highlight: a slightly tilted brush stroke, ragged at both ends
@@ -206,7 +209,7 @@ function fit(x, memory, y, width, size, bottom) {
   for (let s = size; s > size * 0.55; s *= 0.94) {
     const ns = s * 1.45, fs = s * 1.08;
     x.font = FONT(700, ns);
-    if (x.measureText(memory.name).width + ns * 0.38 * 2.1 + s * 0.9 > width) continue;
+    if (x.measureText(memory.seed ?? memory.name).width + ns * 0.38 * 2.1 + s * 0.9 > width) continue;   // the name alone: its number may squeeze it (see words)
     x.font = FONT(700, fs);
     const n = wrapLines(x, memory.note, width).length;
     if (y + ns * 0.4 + fs * 1.15 + (n - 1) * fs * 1.2 * handLine() + fs * 0.45 <= bottom) return s;
@@ -221,7 +224,7 @@ function page(lines, memory, form) {
   const { W, H } = PAGE[form];
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const x = cv.getContext('2d');
-  let k = 7; for (const ch of memory.name) k = (k * 31 + ch.charCodeAt(0)) % 2147483647;
+  let k = 7; for (const ch of memory.seed ?? memory.name) k = (k * 31 + ch.charCodeAt(0)) % 2147483647;
   const rnd = () => ((k = (k * 16807) % 2147483647) / 2147483647);
   if (form === 'wide') {
     if (lines) sketch(x, lines, 40, 30, 720, H - 100, rnd);
@@ -236,7 +239,7 @@ function page(lines, memory, form) {
 }
 
 // ---------- the journal on the mat ----------
-export function makeJournal(E, mat) {
+export function makeJournal(E, mat, numberOf = () => '') {
   const traces = new Map(), pages = new Map();
   const geo = f => new THREE.PlaneGeometry(PAGE[f].w, PAGE[f].w * PAGE[f].H / PAGE[f].W).rotateX(-Math.PI / 2);
   const geos = { wide: geo('wide'), tall: geo('tall') };
@@ -264,10 +267,11 @@ export function makeJournal(E, mat) {
     return v instanceof Promise ? undefined : v;          // undefined: still being traced
   };
   const pageFor = (level, root, f) => {
-    const key = level.id + ':' + f + ':' + lang();
+    const no = numberOf(level), key = level.id + ':' + f + ':' + lang() + ':' + no;
     if (!pages.has(key)) {
       const lines = sketchOf(level, root);
-      const k = `objects.${level.id}.`, memory = { name: t(k + 'name', level.memory.name), note: t(k + 'note', level.memory.note) };
+      const k = `objects.${level.id}.`, name = t(k + 'name', level.memory.name);
+      const memory = { name: no ? `${no} · ${name}` : name, seed: name, note: t(k + 'note', level.memory.note) };   // "7/10 · Alarm Clock"
       const pg = page(lines ?? null, memory, f);
       if (lines === undefined) pg.userData.bare = true;    // only the words for now: replaced once the sketch is ready
       pages.set(key, pg);
@@ -312,6 +316,7 @@ export function makeJournal(E, mat) {
     relang(st) { for (const p of pages.values()) p.dispose(); pages.clear(); if (shown && st?.level.id === shown) apply(st); },
     setForm(f, st) { if (f === form) return; form = f; m.geometry = geos[f]; if (shown && st?.level.id === shown) apply(st); },
     // opacity follows the title (so it leaves with it for a repair) times its own fade
-    sync(titleOpacity, titleVisible) { m.material.opacity = titleOpacity * fade * 0.92; m.visible = titleVisible && m.material.opacity > 0.003 && !!m.material.map; },
+    sync(titleOpacity, titleVisible) {
+      m.material.opacity = titleOpacity * fade * 0.92; m.visible = titleVisible && m.material.opacity > 0.003 && !!m.material.map; },
   };
 }

@@ -1,11 +1,12 @@
-// Level 7 — twin-bell mechanical alarm clock. It is missing three gears and a bell, and its hands are bent.
-// It starts facing away: lift the back off, fit the three gears one at a time, set the missing bell on its post
+// Level 7 — twin-bell mechanical alarm clock. Its three gears are worn out, it is missing a bell, and its hands are bent.
+// It starts facing away: lift the back off, take the three worn gears out into the tray (in any order), fit the three
+// new gears one at a time, set the missing bell on its post
 // and put the back on. Turn it round, pull the glass off, lift the bent hands out, fit the hour hand and the
 // minute hand, put the glass back and wind the key. The gears turn, it ticks, and the alarm rings.
 import { THREE } from '../kit.js';
 import { V, ease } from '../engine.js';
 import { sfx } from '../sfx.js';
-import { decalMesh } from '../materials.js';
+import { decalMesh, decalTexture } from '../materials.js';
 import { Q, L, FONT, tray, loosen, hop, gearPts } from './parts.js';
 
 const C = { case: 0xd8433a, chrome: 0xd5dae2, brass: 0xd9a84a, dial: 0xfbf4e2, hand: 0x22242a };
@@ -24,6 +25,68 @@ function gear(E, kind) {
     if (r > 0.15) for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2 + 0.4; k.cyl(r * 0.18, r * 0.18, 0.04, Math.cos(a) * r * 0.58, Math.sin(a) * r * 0.58, -0.02, 0x9a7428, { rx: L, seg: 14 }); }
   }, 0x6a4a10, true, 'metal');
   g.userData.kind = kind;
+  g.userData.liftExtra = -0.2;
+  return g;
+}
+
+// the worn-out gears the broken clock still has in it: the same wheels, but dull grey steel, dusty and scratched,
+// with some teeth snapped off (`gone`: worn down to the root) and some chipped short
+const WORN = { gearA: { gone: [3, 4, 15], chipped: [9, 21] }, gearB: { gone: [5], chipped: [12, 13] }, gearC: { gone: [2, 3], chipped: [9] } };
+function wornGearPts(r, n, gone, chipped) {
+  const pts = [], d = Math.min(0.035, r * 0.16), s = Math.PI * 2 / n;
+  for (let i = 0; i < n; i++) {
+    const a = i / n * Math.PI * 2;
+    const tip = gone.includes(i) ? [[0, r - d], [0.68, r - d]]                                                   // nothing left but the root
+      : chipped.includes(i) ? [[0, r - d], [0.18, r - d * 0.35], [0.42, r - d * 0.6], [0.68, r - d]]            // a jagged stub
+      : [[0, r - d], [0.18, r], [0.5, r], [0.68, r - d]];
+    for (const [k, rr] of tip) pts.push([Math.cos(a + k * s) * rr, Math.sin(a + k * s) * rr]);
+  }
+  return pts;
+}
+// dust and scratches over a worn gear's face (inside its root circle, so nothing shows where teeth are missing)
+const grimeTex = {};
+function grime(kind) {
+  if (grimeTex[kind]) return grimeTex[kind];
+  const { r, n } = GEARS[kind], d = Math.min(0.035, r * 0.16);
+  let k = kind.charCodeAt(4) * 977;
+  const rnd = () => ((k = (k * 16807) % 2147483647) / 2147483647);
+  return (grimeTex[kind] = decalTexture(256, 256, (x, w) => {
+    const c = w / 2, R = c * (r - d) / r * 0.97;
+    x.save(); x.beginPath(); x.arc(c, c, R, 0, Math.PI * 2); x.clip();
+    for (let i = 0; i < 22; i++) {                                            // a mottled film of grey-brown dust
+      const X = c + (rnd() - 0.5) * R * 1.6, Y = c + (rnd() - 0.5) * R * 1.6, rr = R * (0.15 + rnd() * 0.35);
+      const g = x.createRadialGradient(X, Y, 0, X, Y, rr);
+      g.addColorStop(0, `rgba(${118 + rnd() * 30},${108 + rnd() * 22},${92 + rnd() * 18},.55)`); g.addColorStop(1, 'rgba(120,108,92,0)');
+      x.fillStyle = g; x.fillRect(0, 0, w, w);
+    }
+    for (let i = 0; i < 140; i++) { x.fillStyle = `rgba(70,62,52,${0.25 + rnd() * 0.3})`; x.beginPath(); x.arc(c + (rnd() - 0.5) * R * 1.9, c + (rnd() - 0.5) * R * 1.9, 0.6 + rnd() * 1.3, 0, Math.PI * 2); x.fill(); }
+    x.lineCap = 'round';
+    for (let i = 0; i < 16; i++) {                                            // scratches: bright gouges with a dark edge
+      const a = rnd() * Math.PI * 2, rr = R * (0.2 + rnd() * 0.75), len = 0.25 + rnd() * 0.6, X = c + Math.cos(a) * rr, Y = c + Math.sin(a) * rr, b = a + Math.PI / 2 + (rnd() - 0.5) * 0.9;
+      const ex = X + Math.cos(b) * R * len * 0.5, ey = Y + Math.sin(b) * R * len * 0.5;
+      x.strokeStyle = 'rgba(40,38,36,.35)'; x.lineWidth = 2.2; x.beginPath(); x.moveTo(X + 1, Y + 1); x.lineTo(ex + 1, ey + 1); x.stroke();
+      x.strokeStyle = 'rgba(236,234,228,.55)'; x.lineWidth = 1.2; x.beginPath(); x.moveTo(X, Y); x.lineTo(ex, ey); x.stroke();
+    }
+    x.restore();
+  }));
+}
+function wornGear(E, kind) {
+  const { r, n } = GEARS[kind], { gone, chipped } = WORN[kind];
+  const g = new THREE.Group();
+  g.add(E.mesh(k => {
+    k.prism(wornGearPts(r, n, gone, chipped), 0.035, 0, 0, 0, 0xc4c7cb, { bevel: 0.006 });
+    k.cyl(r * 0.28, r * 0.28, 0.05, 0, 0, -0.025, 0xaeb1b6, { rx: L, seg: 20 });
+    if (r > 0.15) for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2 + 0.4; k.cyl(r * 0.18, r * 0.18, 0.04, Math.cos(a) * r * 0.58, Math.sin(a) * r * 0.58, -0.02, 0x8d9095, { rx: L, seg: 14 }); }
+  }, 0x3a3a3c, true, 'worn'));
+  // the grime on both faces: the back one shows in the clock, the front one once it lies in the tray
+  const mat = new THREE.MeshStandardMaterial({ map: grime(kind), transparent: true, depthWrite: false, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  for (const side of [1, -1]) {
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(2 * r, 2 * r), mat);
+    p.position.z = side * 0.0185; if (side < 0) p.rotation.y = Math.PI;
+    p.userData.fx = true; p.raycast = () => {};
+    g.add(p);
+  }
+  g.userData.kind = 'old' + kind;
   g.userData.liftExtra = -0.2;
   return g;
 }
@@ -118,6 +181,8 @@ function clock(E, fixed) {
   // the gears (missing when broken), the bells, the hands and the winding key
   const gears = {};
   if (fixed) for (const k of Object.keys(GEARS)) { const g = gear(E, k); g.position.set(GEARS[k].at[0], CY + GEARS[k].at[1], GEAR_Z); grp.add(g); gears[k] = g; }
+  // broken, it still has its three worn-out gears on their pins: they come out before the new ones go in
+  else for (const k of Object.keys(GEARS)) { const g = wornGear(E, k); g.position.set(GEARS[k].at[0], CY + GEARS[k].at[1], GEAR_Z); g.name = 'old' + k[0].toUpperCase() + k.slice(1); grp.add(g); }
   const bl = bell(E); bl.position.copy(BELL.L); bl.rotation.z = -0.35; grp.add(bl);
   let br = null; if (fixed) { br = bell(E); br.position.copy(BELL.R); br.rotation.z = 0.35; grp.add(br); }
   const hands = {};
@@ -138,9 +203,20 @@ function clock(E, fixed) {
   }, 0x6a1a10, true, 'gloss'));
   cover.position.set(0, CY, -DEPTH / 2 + 0.02); cover.name = 'cover'; cover.userData.kind = 'cover';
   grp.add(cover);
-  grp.userData = { gears, hands, hammer, key, cover, glass: gl };
+  // a warm glow on the brass plate behind the gears, lit only while the back is off, so the works read clearly
+  // in the shadow of the case (an unlit additive disc: no light in the scene, nothing new to compile)
+  let lamp = null;
+  if (!fixed) {
+    lampTex ??= decalTexture(128, 128, (x, w, h) => { const g = x.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2); g.addColorStop(0, 'rgba(255,226,170,1)'); g.addColorStop(0.5, 'rgba(255,214,150,.55)'); g.addColorStop(1, 'rgba(255,205,140,0)'); x.fillStyle = g; x.fillRect(0, 0, w, h); });
+    lamp = new THREE.Mesh(new THREE.PlaneGeometry(2 * R, 2 * R), new THREE.MeshBasicMaterial({ map: lampTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+    lamp.position.set(0, CY - 0.05, HUB_Z - 0.03); lamp.rotation.y = Math.PI;      // facing the open back
+    lamp.userData.fx = true; lamp.userData.noBounds = true; lamp.raycast = () => {}; lamp.visible = false;
+    grp.add(lamp);
+  }
+  grp.userData = { gears, hands, hammer, key, cover, glass: gl, lamp };
   return grp;
 }
+let lampTex = null;
 
 const coverDown = (ctx, E) => ({ parent: ctx.root, pos: E.portrait ? V(0, 0.06, 1.25) : V(-1.75, 0.06, 0.95), quat: Q(L, 0, 0) });
 
@@ -167,15 +243,23 @@ export default {
     };
     for (const [k, g] of Object.entries(GEARS)) slots[k + 'Slot'] = { parent: c, pos: V(g.at[0], CY + g.at[1], GEAR_Z), quat: Q(), kind: k };
     let spin = 0;
+    for (const g of Object.values(c.userData.gears)) g.userData.spinner = true;   // turning on its own axis: its shadow does not change, so it never asks for the shadows to be redrawn (engine _shadows)
     const ctx = {
       root, nodes, loose: new Set(), home: {}, slots,
       focus: ['main'],
       shadows: ['clock'],
       run: 0,
       update(dt) {
+        // the inside lights up while the back is off (faded, so it comes on as the cover lifts away)
+        const lamp = c.userData.lamp, cv = c.userData.cover;
+        if (lamp) {
+          const open = cv.parent !== c || cv.position.distanceTo(slots.coverOn.pos) > 0.05;
+          const o = lamp.material.opacity + ((open ? 0.42 : 0) - lamp.material.opacity) * (1 - Math.exp(-dt * 4));
+          lamp.material.opacity = o; lamp.visible = o > 0.01;
+        }
         if (!ctx.run) return;
         spin += dt * ctx.run;
-        for (const [k, g] of Object.entries(c.userData.gears)) g.rotation.z = spin * (k === 'gearA' ? 1 : -GEARS.gearA.r / GEARS[k].r);
+        for (const [k, g] of Object.entries(c.userData.gears)) { g.userData.spinner = true; g.rotation.z = spin * (k === 'gearA' ? 1 : -GEARS.gearA.r / GEARS[k].r); }   // (a gear fitted in the repair too)
       },
       dispose() {},
     };
@@ -199,12 +283,18 @@ export default {
       bell: [-0.9, 0, 3.05], hour: [0.05, 0.04, 3.05, 0.4, -L], minute: [0.35, 0.04, 3.1, 0.4, -L], tray: [1.05, 0, 3.15],
     } : {
       gearA: [2.35, 0.03, -0.95, 0, -L], gearB: [2.45, 0.03, -0.15, 0, -L], gearC: [2.3, 0.03, 0.5, 0, -L],
-      bell: [-2.35, 0, -0.55], hour: [-2.5, 0.04, 0.35, 0.5, -L], minute: [-2.2, 0.04, 0.45, 0.5, -L], tray: [2.45, 0, 1.35],
+      bell: [-2.35, 0, -0.55], hour: [-2.7, 0.04, 0.3, 0.5, -L], minute: [-2.4, 0.04, 0.35, 0.5, -L], tray: [2.45, 0, 1.35],
     };
   },
 
   steps: [
     { t: 'move', item: 'cover', open: true, to: coverDown, focus: (ctx, E) => ['clock', ctx.root.localToWorld(coverDown(ctx, E).pos.clone())] },
+    {
+      // the worn gears come out first, any order, each to its own spot in the tray (they pile up a little, as parts do)
+      t: 'remove', items: ['oldGearA', 'oldGearB', 'oldGearC'], to: 'tray', hintNow: true, focus: ['clock', 'tray'],
+      at: { oldGearA: [-0.13, 0.045, 0.0], oldGearB: [0.23, 0.08, -0.17], oldGearC: [0.25, 0.045, 0.17] },
+      atRot: { oldGearA: [L, 0, 0.3], oldGearB: [L, 0, 1.1], oldGearC: [L, 0, 2.0] },     // grimy face up
+    },
     { t: 'place', items: ['gearA', 'gearB', 'gearC'], slots: ['gearASlot', 'gearBSlot', 'gearCSlot'], focus: ['clock', 'gearA', 'gearB', 'gearC'], onSnap: (o, sl, ctx) => { ctx.nodes.clock.userData.gears[o.userData.kind] = o; sfx.click(); } },
     { t: 'place', items: ['bell'], slots: ['bellSlot'], focus: ['clock', 'bell'], onSnap: () => sfx.ding() },
     { t: 'move', item: 'cover', to: 'coverOn', focus: (ctx, E) => ['clock', ctx.root.localToWorld(coverDown(ctx, E).pos.clone())] },
@@ -214,7 +304,7 @@ export default {
       before: (ctx, E, r) => { r.step.rest = E.portrait ? [0, 0.04, 1.25] : [-1.75, 0.04, 0.95]; r.step.restRot = [-L, 0, 0]; },
       after: (ctx) => loosen(ctx, 'glass'),
     },
-    { t: 'remove', item: 'oldHands', to: 'tray', at: [0, 0.06, 0], atRot: [-L, 0, 0.6], focus: ['clock', 'tray'] },
+    { t: 'remove', item: 'oldHands', to: 'tray', at: [0.1, 0.13, 0.06], atRot: [-L, 0, 0.6], focus: ['clock', 'tray'] },   // on top of the old gears
     { t: 'place', items: ['hour', 'minute'], slots: ['hourSlot', 'minuteSlot'], focus: ['clock', 'hour', 'minute'], zoom: { margin: 1.4 }, onSnap: (o, sl, ctx) => { ctx.nodes.clock.userData.hands[o.userData.kind] = o; sfx.click(); } },
     { t: 'place', items: ['glass'], slots: ['glassSlot'], focus: ['clock', 'glass'], onSnap: () => sfx.close() },
     {

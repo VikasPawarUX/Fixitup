@@ -5,6 +5,7 @@
 import { THREE, G, softDot } from './kit.js';
 import { makeMaterials } from './materials.js';
 import { Outline } from './outline.js';
+import { perf } from './perf.js';
 const TOP_LAYER = 4;    // the part in hand, drawn again on top of everything
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -101,8 +102,13 @@ export class Engine {
       requestAnimationFrame(loop);
       const raw = Math.max(0, (now - this._last) / 1000);
       this._last = now;
+      // judged on the real frame time, before the cap; and before drawing, since a step in quality resizes the
+      // canvas, which wipes it: done after the frame was drawn, a blank frame (the page behind) would show
+      this._watch(raw);
+      const t0 = performance.now();
       this._frame(Math.min(0.1, raw));
-      this._watch(raw);                                  // judged on the real frame time, before the cap
+      perf.frame(performance.now() - t0, t0);         // a long one (a shader compiling, a texture uploading) is noted
+      this._drawn = true;
     };
     requestAnimationFrame(loop);
   }
@@ -155,6 +161,9 @@ export class Engine {
     this.onResize?.();
     this._goalFromFocus();
     this.snapCamera();
+    // resizing wiped the canvas: draw again at once rather than show the page behind it until the next frame
+    // (a host page such as Poki's sizes the game's frame a few times while it loads)
+    if (this._drawn) this._frame(0);
   }
 
   setPad(p) { Object.assign(this.pad, p); }
@@ -233,9 +242,12 @@ export class Engine {
       c.near = D * 0.2; c.far = D * 4; c.updateProjectionMatrix(); c.updateMatrixWorld();
       let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
       for (const q of this._pts) { p.copy(q).project(c); const sx = (p.x + 1) / 2 * this.w, sy = (1 - p.y) / 2 * this.h; x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy); }
+      // with a point to keep centred (the object on the mat), the extent is measured either side of it
+      let mx = (x0 + x1) / 2;
+      if (this.focusOpts.sym) { p.copy(this.focusOpts.sym).project(c); mx = (p.x + 1) / 2 * this.w; const hw = Math.max(mx - x0, x1 - mx); x0 = mx - hw; x1 = mx + hw; }
       const k = Math.min(freeW / Math.max(x1 - x0, 1), freeH / Math.max(y1 - y0, 1)) / margin;
       // move the aim so the extent's centre lands on the free area's centre, then zoom about it
-      const dx = (left + freeW / 2) - (x0 + x1) / 2, dy = (top + freeH / 2) - (y0 + y1) / 2;
+      const dx = (left + freeW / 2) - mx, dy = (top + freeH / 2) - (y0 + y1) / 2;
       g.aim.addScaledVector(r, -dx / g.ppu).addScaledVector(u, dy / g.ppu);
       g.ppu *= k;
       if (Math.abs(k - 1) < 0.002 && Math.abs(dx) + Math.abs(dy) < 1) break;
@@ -386,6 +398,17 @@ export class Engine {
     return l;
   }
   unglowAll() { for (const o of [...this.highlights]) this.glow(o, false); }
+  // a shine: one soft warm band of light sweeping across the object (a repair just finished). It rides the
+  // outline's mask, so it falls only on the object's own visible pixels and needs no new shader
+  async shine(o, dur = 0.75) {
+    if (!o || this.outline.sheen) return;
+    const lit = !o.userData.hi;
+    if (lit) this.glow(o, true);
+    const sh = this.outline.sheen = { o, at: -0.3 };
+    await this.tween(dur, t => { sh.at = -0.3 + 1.6 * t; });
+    if (this.outline.sheen === sh) this.outline.sheen = null;
+    if (lit) this.glow(o, false);
+  }
 
   // ---------- ghost: a clean translucent silhouette of the part (with its edges), only while it is held ----------
   ghost(src, parent, { pos, quat } = {}) {
@@ -471,6 +494,128 @@ export class Engine {
     }
   }
 
+  // a few soft four-pointed stars glinting round an object (a repair just finished), as if light caught its polished
+  // edges: they sit just outside its outline as the camera sees it, at its corners and along its sides, and each
+  // lights up as the shine's diagonal gleam passes that spot; then one brighter glint at the far corner as the gleam
+  // leaves. Each grows, twinkles, shrinks and fades, ivory and pale gold, about 1.4 s in all, always facing the camera
+  // and drawn over everything, so they show from any angle. (Unlit, like the halo under the selected object, so
+  // nothing new has to be compiled.) onGlint(k, last) is told as each one lights, in order, for a soft chime.
+  // Skipped for players who ask their device for reduced motion (the shine still runs).
+  twinkle(o, { onGlint } = {}) {
+    if (!o || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    this._starTex ??= (() => {
+      const c = document.createElement('canvas'); c.width = c.height = 128;
+      const x = c.getContext('2d'), m = 64;
+      const star = (R, r, rot) => {                                         // pointed, with curved sides
+        x.beginPath();
+        for (let i = 0; i < 4; i++) {
+          const a = rot + i * Math.PI / 2, b = a + Math.PI / 4;
+          if (!i) x.moveTo(m + Math.cos(a) * R, m + Math.sin(a) * R);
+          x.quadraticCurveTo(m + Math.cos(b) * r, m + Math.sin(b) * r, m + Math.cos(a + Math.PI / 2) * R, m + Math.sin(a + Math.PI / 2) * R);
+        }
+        x.fill();
+      };
+      const g = x.createRadialGradient(m, m, 0, m, m, 30); g.addColorStop(0, 'rgba(255,255,255,.5)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = g; x.fillRect(0, 0, 128, 128);                          // a faint soft halo
+      x.fillStyle = '#fff';
+      x.globalAlpha = 0.4; star(30, 2.5, Math.PI / 4);                      // two faint thin diagonal rays
+      x.globalAlpha = 1; star(60, 7, 0);                                    // the four slim main points
+      const k = x.createRadialGradient(m, m, 0, m, m, 11); k.addColorStop(0, '#fff'); k.addColorStop(0.5, 'rgba(255,255,255,.9)'); k.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = k; x.fillRect(m - 12, m - 12, 24, 24);                  // and a bright little centre
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+    })();
+    this._starGeo ??= new THREE.PlaneGeometry(1, 1);
+    this._starMats ??= [];                                                  // kept and reused from one finish to the next
+    const cam = this.cam, box = this.bounds([o]), c = box.getCenter(V()), size = box.getSize(V());
+    const asp = this.w / Math.max(1, this.h);
+    // the object's outline on screen: a sample of its own vertices, projected (x scaled by the aspect so a step
+    // across is the same length as a step up), skipping what the framing skips (effects, hidden or loose bits)
+    const xs = [], ys = [], q = V();
+    const meshes = [];
+    o.updateWorldMatrix(true, true);
+    o.traverse(m => {
+      if (!m.isMesh || m.userData.fx || !m.visible || !m.geometry.attributes.position) return;
+      let p = m; while (p) { if (p.userData.noBounds || p.visible === false) return; p = p.parent; }
+      meshes.push(m);
+    });
+    const total = meshes.reduce((n, m) => n + m.geometry.attributes.position.count, 0), step = Math.max(1, Math.ceil(total / 4000));
+    for (const m of meshes) {
+      const pa = m.geometry.attributes.position;
+      for (let i = 0; i < pa.count; i += step) { q.fromBufferAttribute(pa, i).applyMatrix4(m.matrixWorld).project(cam); xs.push(q.x * asp); ys.push(q.y); }
+    }
+    // the shine's own box (it measures the bounding box), so each star can light as the gleam reaches it
+    let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+    for (let i = 0; i < 8; i++) {
+      q.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(cam);
+      bx0 = Math.min(bx0, q.x * asp); bx1 = Math.max(bx1, q.x * asp); by0 = Math.min(by0, q.y); by1 = Math.max(by1, q.y);
+    }
+    if (!xs.length) { xs.push(bx0, bx1); ys.push(by0, by1); }
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < xs.length; i++) { x0 = Math.min(x0, xs[i]); x1 = Math.max(x1, xs[i]); y0 = Math.min(y0, ys[i]); y1 = Math.max(y1, ys[i]); }
+    const w = Math.max(1e-4, x1 - x0), h = Math.max(1e-4, y1 - y0), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const zc = q.copy(c).project(cam).z;
+    // how far a world unit reaches on screen at the object's depth (to keep each star just clear of the edge)
+    const per = (q.copy(V(1, 0, 0).applyQuaternion(cam.quaternion)).add(c).project(cam).x - V().copy(c).project(cam).x) * asp;
+    // the point of the outline furthest towards a corner (dx, dy: -1 or 1 each) ...
+    const corner = (dx, dy) => {
+      let best = -Infinity, bi = 0;
+      for (let i = 0; i < xs.length; i++) { const d = dx * (xs[i] - cx) / w + dy * (ys[i] - cy) / h; if (d > best) { best = d; bi = i; } }
+      const l = Math.hypot(dx / w, dy / h);
+      return { x: xs[bi], y: ys[bi], nx: dx / w / l, ny: dy / h / l };
+    };
+    // ... or the outermost point of a side at a spot along it (side: 'b', 't', 'l', 'r'; f 0..1 along it)
+    const side = (sd, f) => {
+      const across = sd === 'b' || sd === 't', at = across ? x0 + f * w : y0 + f * h, band = (across ? w : h) * 0.06;
+      let best = -Infinity, hit = null;
+      for (let i = 0; i < xs.length; i++) {
+        if (Math.abs((across ? xs[i] : ys[i]) - at) > band) continue;
+        const d = sd === 'b' ? -ys[i] : sd === 't' ? ys[i] : sd === 'l' ? -xs[i] : xs[i];
+        if (d > best) { best = d; hit = i; }
+      }
+      const x = hit === null ? (across ? at : sd === 'l' ? x0 : x1) : xs[hit], y = hit === null ? (across ? (sd === 'b' ? y0 : y1) : at) : ys[hit];
+      return { x, y, nx: sd === 'l' ? -1 : sd === 'r' ? 1 : 0, ny: sd === 'b' ? -1 : sd === 't' ? 1 : 0 };
+    };
+    const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; };
+    // three corners (the top-right one is kept for the last glint, where the gleam leaves), then a few sides
+    const spots = [
+      ...[[-1, -1], [1, -1], [-1, 1]].map(([dx, dy]) => corner(dx, dy)),
+      ...shuffle(['b', 't', 'l', 'r']).map(sd => side(sd, 0.3 + Math.random() * 0.4)),
+    ].slice(0, 3 + (Math.random() * 3 | 0));                                // 3 to 5, plus the last glint: 4 to 6
+    const base = Math.min(0.3, Math.max(0.12, size.length() * 0.07));
+    const shineAt = (x, y) => {                                             // when the gleam crosses this spot
+      const u = Math.min(1, Math.max(0, (x - bx0) / Math.max(1e-4, bx1 - bx0))), v = Math.min(1, Math.max(0, (y - by0) / Math.max(1e-4, by1 - by0)));
+      return Math.max(0, ((u * 0.62 + v * 0.38) + 0.3) / 1.6 * 0.75 - 0.05);
+    };
+    const stars = spots.map((sp, i) => ({ sp, s: base * (0.6 + Math.random() * 0.55), color: i % 2 ? 0xf6d27a : 0xfff4dc, dur: 0.7 + Math.random() * 0.2, peak: 0.9 }));
+    stars.forEach(st => { st.at = shineAt(st.sp.x, st.sp.y); });
+    const end = corner(1, 1);                                               // the last glint, brighter and quicker
+    stars.push({ sp: end, s: base * 1.45, color: 0xfff4dc, dur: 0.6, peak: 1, at: Math.max(0.62, shineAt(end.x, end.y) + 0.06), last: true });
+    stars.sort((a, b) => a.at - b.at);
+    stars.forEach((st, k) => {
+      const { sp, s } = st, spin = (Math.random() - 0.5) * 0.8;
+      // pushed out past the outline by a little more than the star's own reach, so it never sits on the object
+      const gap = (0.3 * s + 0.04 * base) * per * (1 + Math.random() * 0.3);
+      const pos = V((sp.x + sp.nx * gap) / asp, sp.y + sp.ny * gap, zc).unproject(cam);
+      const mat = this._starMats.pop() ?? new THREE.MeshBasicMaterial({ map: this._starTex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
+      mat.color.setHex(st.color); mat.opacity = 0;
+      const m = new THREE.Mesh(this._starGeo, mat);
+      m.userData.fx = true; m.userData.noBounds = true; m.raycast = () => {}; m.renderOrder = 10; m.position.copy(pos);
+      m.scale.setScalar(0.001);
+      this.scene.add(m);
+      this.wait(st.at).then(() => {
+        onGlint?.(k, !!st.last);
+        return this.tween(st.dur, t => {
+          // grow quickly, twinkle (a gentle flicker in size and brightness), then shrink and fade
+          const grow = Math.min(1, t / (st.last ? 0.2 : 0.28)), fade = t < 0.62 ? 1 : 1 - (t - 0.62) / 0.38;
+          const tw = 1 + 0.16 * Math.sin(t * 26 + k);
+          m.scale.setScalar(Math.max(0.001, s * ease.out(grow) * (0.35 + 0.65 * fade) * tw));
+          m.material.opacity = st.peak * Math.min(grow * 1.4, 1) * fade * (0.85 + 0.15 * Math.sin(t * 31 + k * 2));
+          m.quaternion.copy(this.cam.quaternion); m.rotateZ(spin * t);
+        });
+      }).then(() => { this.scene.remove(m); this._starMats.push(mat); });
+    });
+  }
+
   // a flexible wire between two moving world points (functions), rebuilt only when an end moves
   wire(color, getA, getB, { r = 0.022, lift = 0.16, sag = 0 } = {}) {
     const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.42, metalness: 0 });   // PVC-sheathed wire
@@ -546,7 +691,7 @@ export class Engine {
     this.q = q;
     try { if (!this.qForced) localStorage.setItem('fixitup.q2', String(q)); } catch (_) {}
     this.r.setPixelRatio(this._dpr());
-    this.r.setSize(this.w, this.h, false);
+    this.r.setSize(this.w, this.h, false);                // (wipes the canvas: it is called before the frame is drawn)
     const sm = this._shadowSize();
     if (this.sun.shadow.mapSize.x !== sm) { this.sun.shadow.mapSize.set(sm, sm); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
     this.outline.setQuality(q);
@@ -581,12 +726,23 @@ export class Engine {
     let h = 0, n = 0;
     const sp = this.sun.position, sc = this.sun.shadow.camera;
     h += sp.x * 1.7 + sp.y * 2.9 + sp.z * 3.3 + sc.right * 5.1;
-    this.scene.traverseVisible(o => {
-      if (!o.isMesh || !o.castShadow) return;
-      const e = o.matrixWorld.elements, g = o.geometry, k = ++n * 0.618;
-      h += (e[0] * 1.1 + e[1] * 1.3 + e[2] * 1.7 + e[4] * 1.9 + e[5] * 2.3 + e[6] * 2.9 + e[8] * 3.1 + e[9] * 3.7 + e[10] * 4.1 + e[12] * 4.3 + e[13] * 4.7 + e[14] * 5.3) * (1 + k % 1)
-        + g.id * 0.013 + (g.attributes.position?.version ?? 0) * 0.17;
-    });
+    // A part that only turns on its own axis (userData.spinner: a tape hub, a gear, a wheel, a platter) counts by
+    // where it is, not how far round it has turned, so an idle spin never redraws the shadows every frame
+    const walk = o => {
+      if (!o.visible) return;
+      if (o.userData.spinner) {
+        const e = o.matrixWorld.elements, k = ++n * 0.618;
+        h += (e[12] * 4.3 + e[13] * 4.7 + e[14] * 5.3 + Math.hypot(e[0], e[1], e[2]) * 1.1) * (1 + k % 1);
+        return;
+      }
+      if (o.isMesh && o.castShadow) {
+        const e = o.matrixWorld.elements, g = o.geometry, k = ++n * 0.618;
+        h += (e[0] * 1.1 + e[1] * 1.3 + e[2] * 1.7 + e[4] * 1.9 + e[5] * 2.3 + e[6] * 2.9 + e[8] * 3.1 + e[9] * 3.7 + e[10] * 4.1 + e[12] * 4.3 + e[13] * 4.7 + e[14] * 5.3) * (1 + k % 1)
+          + g.id * 0.013 + (g.attributes.position?.version ?? 0) * 0.17;
+      }
+      for (const c of o.children) walk(c);
+    };
+    walk(this.scene);
     h += n * 7.77;
     if (h !== this._shadowSig) { this._shadowSig = h; this.r.shadowMap.needsUpdate = true; }
   }

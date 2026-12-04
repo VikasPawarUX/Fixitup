@@ -10,11 +10,36 @@
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <link rel="preload" href="assets/font/Kalam-Bold-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/font/LilitaOne-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/locales/en.json" as="fetch" crossorigin>
+<script>
+  // the player's language (as chosen before, else the browser's; the same choice src/i18n.js makes) starts loading
+  // now, alongside the game's scripts, instead of once they have all run: its words and, for a language with its
+  // own handwriting, that one font (no other language's font is ever fetched)
+  (function () {
+    try {
+      var b = document.documentElement.getAttribute('data-save-build'), s = JSON.parse(localStorage.getItem('fixitup.v1' + (b ? '.' + b : '')) || '{}');
+      var have = 'en fr de es pt-BR it nl tr id pl ja zh-CN ru ko vi'.split(' '), c = s.lang;
+      if (have.indexOf(c) < 0) {
+        c = 'en';
+        var ls = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ''];
+        for (var i = 0; i < ls.length; i++) {
+          var l = String(ls[i]).toLowerCase(), k = l.indexOf('pt') === 0 ? 'pt-BR' : l.indexOf('zh') === 0 ? 'zh-CN' : l.split('-')[0];
+          if (have.indexOf(k) >= 0) { c = k; break; }
+        }
+      }
+      if (c === 'en') return;
+      var hand = { ja: 'Yomogi-ja', 'zh-CN': 'MaShanZheng-zh', ru: 'Caveat-ru', ko: 'HandPen-ko', vi: 'PatrickHand-vi', tr: 'Kalam-Bold-ext', pl: 'Kalam-Bold-ext' }[c];   // (Turkish and Polish: Kalam's extra letters)
+      var add = function (href, as, type) { var e = document.createElement('link'); e.rel = 'preload'; e.href = href; e.as = as; if (type) e.type = type; e.crossOrigin = 'anonymous'; document.head.appendChild(e); };
+      add('assets/locales/' + c + '.json', 'fetch');
+      if (hand) add('assets/font/' + hand + '.woff2', 'font', 'font/woff2');
+    } catch (e) {}
+  })();
+</script>
 <style>
 @font-face { font-family: "Lilita One"; src: url("assets/font/LilitaOne-latin.woff2") format("woff2"); font-weight: 400; font-display: block; }   /* printed labels on the models */
 @font-face { font-family: "Kalam"; src: url("assets/font/Kalam-Bold-latin.woff2") format("woff2"); font-weight: 700; font-display: block; }
-/* the extra Latin letters some languages need (Turkish, Polish): the full Kalam Bold, only ever fetched when such a letter is drawn */
-@font-face { font-family: "Kalam"; src: url("assets/font/Kalam-Bold.ttf") format("truetype"); font-weight: 700; font-display: block; unicode-range: U+0100-024F, U+1E00-1EFF; }
+/* the extra Latin letters some languages need (Turkish, Polish): Kalam Bold's Latin Extended letters alone (11 KB), only ever fetched when such a letter is drawn */
+@font-face { font-family: "Kalam"; src: url("assets/font/Kalam-Bold-ext.woff2") format("woff2"); font-weight: 700; font-display: block; unicode-range: U+0100-024F, U+1E00-1EFF; }
 /* Japanese, Chinese and Russian write in their own hand, cut down to the characters their translations use
    (tools/fonts/subset.py). Never preloaded: a face is only fetched once text in its language is drawn. The tiny
    "Label" faces hold just each language's own name, for the language picker. */
@@ -94,6 +119,10 @@ button:focus-visible { outline: 2px dashed var(--ink); outline-offset: 4px; }
 @keyframes turn { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 @keyframes spin { to { rotate: 360deg; } }
 @media (prefers-reduced-motion: reduce) { #loading .cog { animation-duration: 4s; } }
+/* offered only if the game's files never arrive: tap to load again */
+#retry { width: 64px; height: 64px; border-radius: 50%; border: 3px solid #f1e7cf; background: none; color: #f1e7cf; display: grid; place-items: center; cursor: pointer; padding: 0; }
+#retry svg { width: 32px; height: 32px; }
+#loading.stuck .gear { display: none; }
 
 /* ---------- contextual Refix: a note that appears over a repaired object when it is tapped ---------- */
 #refix { pointer-events: auto; position: absolute; left: 0; top: 0; translate: -50% -100%; rotate: -3deg; display: inline-flex; gap: 6px; padding: 6px 16px 8px 12px; font-size: 21px; line-height: 1; animation: noteIn .35s cubic-bezier(.2, 1.5, .4, 1); }
@@ -191,7 +220,19 @@ body.phonesNote #hSet { opacity: 0; pointer-events: none; }
 </svg>
 <style>/* states reach into the <use> copies through inherited custom properties */ .tick { opacity: var(--tick, 1); transition: opacity .12s; } .row[aria-checked="false"] { --tick: 0; }</style>
 
-<div id="loading"><canvas id="logo" width="1600" height="520" role="img" aria-label="Fix It Up!"></canvas><span class="gear" aria-hidden="true"><span class="cog"><svg class="spin" viewBox="0 0 100 100" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M83.2,42.7 L93.7,44.5 L93.7,55.5 L83.2,57.3 L78.6,68.3 L84.8,77.0 L77.0,84.8 L68.3,78.6 L57.3,83.2 L55.5,93.7 L44.5,93.7 L42.7,83.2 L31.7,78.6 L23.0,84.8 L15.2,77.0 L21.4,68.3 L16.8,57.3 L6.3,55.5 L6.3,44.5 L16.8,42.7 L21.4,31.7 L15.2,23.0 L23.0,15.2 L31.7,21.4 L42.7,16.8 L44.5,6.3 L55.5,6.3 L57.3,16.8 L68.3,21.4 L77.0,15.2 L84.8,23.0 L78.6,31.7 Z M50,36 A14,14 0 1,0 50.01,36 Z"/></svg></span></span></div>
+<div id="loading"><canvas id="logo" width="1600" height="520" role="img" aria-label="Fix It Up!"></canvas><span class="gear" aria-hidden="true"><span class="cog"><svg class="spin" viewBox="0 0 100 100" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M83.2,42.7 L93.7,44.5 L93.7,55.5 L83.2,57.3 L78.6,68.3 L84.8,77.0 L77.0,84.8 L68.3,78.6 L57.3,83.2 L55.5,93.7 L44.5,93.7 L42.7,83.2 L31.7,78.6 L23.0,84.8 L15.2,77.0 L21.4,68.3 L16.8,57.3 L6.3,55.5 L6.3,44.5 L16.8,42.7 L21.4,31.7 L15.2,23.0 L23.0,15.2 L31.7,21.4 L42.7,16.8 L44.5,6.3 L55.5,6.3 L57.3,16.8 L68.3,21.4 L77.0,15.2 L84.8,23.0 L78.6,31.7 Z M50,36 A14,14 0 1,0 50.01,36 Z"/></svg></span></span><button id="retry" class="hidden" aria-label="Retry"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v5h-5"/></svg></button></div>
+<script>
+  // If one of the game's files fails to arrive (a dropped connection on a phone), nothing would ever start and the
+  // gear would turn for good: reload once by itself, and after that (or if loading drags on far too long) offer a
+  // retry button. main.js clears the flag once the workshop is up.
+  (function () {
+    var K = 'fixitup.retry';
+    function offer() { var l = document.getElementById('loading'); if (!document.body.classList.contains('booting') || !l) return; l.classList.add('stuck'); document.getElementById('retry').classList.remove('hidden'); }
+    window.__bootFail = function () { try { if (!sessionStorage.getItem(K)) { sessionStorage.setItem(K, '1'); location.reload(); return; } } catch (e) {} offer(); };
+    document.getElementById('retry').addEventListener('click', function () { location.reload(); });
+    setTimeout(offer, 25000);
+  })();
+</script>
 <script type="module">
   // paint the splash's logo as soon as the handwriting font is in, long before the workshop is ready
   import { paintLogo } from './src/logo.js';
@@ -227,6 +268,6 @@ body.phonesNote #hSet { opacity: 0; pointer-events: none; }
   </div>
   <div id="langPick" class="hidden"><div class="note sheet"><span class="paper b"></span><i class="tape t"></i><ul id="langList" role="listbox" aria-label="Language" data-i18n-aria="ui.language"></ul></div></div>
 </div>
-<script type="module" src="src/main.js"></script>
+<script type="module" src="src/main.js" onerror="__bootFail()"></script>
 </body>
 </html>

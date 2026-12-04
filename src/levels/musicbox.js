@@ -171,6 +171,8 @@ export default {
       update(dt) {
         if (!ctx.play) return;
         const n = ctx.nodes, k = ctx.play;
+        // each part turning on its own axis (they arrive during the repair, so marked here): its shadow does not change, so it never asks for the shadows to be redrawn (engine _shadows)
+        for (const o of [n.figure, n.cylinder, n.gear, n.key]) if (o) o.userData.spinner = true;
         if (n.figure) n.figure.rotation.y += dt * 2.2 * k;
         if (n.cylinder) n.cylinder.rotation.x -= dt * 0.9 * k;
         if (n.gear) n.gear.rotation.x += dt * 0.9 * k * (CYL_R / GEAR_R) * 1.6;

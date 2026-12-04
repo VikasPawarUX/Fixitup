@@ -1,12 +1,13 @@
 // Level 9 — rotary desk telephone. Its bell has rusted, its dial is missing and its handset cord is loose.
-// Lift the handset aside, lift the casing off, swap the bell, put the casing back, fit the dial, plug the coiled
-// cord into the handset and into the phone, put the handset back on its cradle and dial: the dial springs
+// Lift the handset aside, undo the two casing screws, lift the casing off, swap the bell, put the casing back and
+// screw it down, fit the dial, plug the coiled cord into the handset and into the phone, put the handset back on its
+// cradle and dial: the dial springs
 // back, the phone rings, and lifting the handset answers it.
 import { THREE } from '../kit.js';
 import { V, ease } from '../engine.js';
 import { sfx } from '../sfx.js';
 import { decalMesh } from '../materials.js';
-import { Q, L, FONT, tray, loosen, hop, notes } from './parts.js';
+import { Q, L, FONT, tray, screwdriver, dish, screw, addTools, clearTools, loosen, hop, notes } from './parts.js';
 
 const C = { shell: 0x5fb3a1, base: 0x2b2f36, chrome: 0xd5dae2, cream: 0xf3ead6, cord: 0x3f8c7c };
 const CW = 1.3;                                                 // the casing's width (along x)
@@ -142,10 +143,12 @@ function phone(E, fixed) {
   const stop = E.mesh(g => { g.beam([0, 0, 0], [0.06, -0.05, 0.03], 0.025, C.chrome); }, 0x444444, false, 'metal');
   stop.position.copy(V(DIAL_R * 0.8, -DIAL_R * 0.5, 0.01).applyEuler(new THREE.Euler(DIAL.tilt, 0, 0)).add(DIAL.pos).sub(V(0, SHELL_Y, 0))); stop.rotation.x = DIAL.tilt;
   casing.add(stop);
+  // two screws hold the casing down, one in each front corner of the skirt
+  const screws = Object.fromEntries([['screwL', -1], ['screwR', 1]].map(([k, s]) => [k, screw(E, casing, s * 0.625, 0.1, 0.56, { name: k, scale: 0.7, rise: 0.16 })]));
   grp.add(casing);
   const hs = handset(E); hs.position.copy(CRADLE); hs.name = 'handset'; hs.userData.kind = 'handset';
   grp.add(hs);
-  const parts = { casing, handset: hs, bell: b };
+  const parts = { casing, handset: hs, bell: b, ...screws };
   if (fixed) {
     const d = dial(E); d.position.copy(DIAL.pos); d.rotation.x = DIAL.tilt; d.name = 'dial'; grp.add(d);
     const ph = plug(E, 'plugH'); ph.position.copy(SOCK_H); ph.quaternion.copy(Q(Math.PI, 0, 0)); ph.name = 'plugH'; hs.add(ph);
@@ -203,25 +206,27 @@ export default {
   },
 
   tools(E, ctx) {
-    const parts = { bell: bell(E), dial: dial(E), plugH: plug(E, 'plugH'), plugB: plug(E, 'plugB'), tray: tray(E, 0.85, 0.7) };
-    for (const [k, o] of Object.entries(parts)) { o.name = k; ctx.nodes[k] = o; ctx.root.add(o); }
-    for (const k of ['bell', 'dial', 'plugH', 'plugB']) ctx.loose.add(k);
+    const parts = { bell: bell(E), dial: dial(E), plugH: plug(E, 'plugH'), plugB: plug(E, 'plugB'), tray: tray(E, 0.85, 0.7), driver: screwdriver(E), dish: dish(E) };
+    const names = addTools(ctx, parts, ['bell', 'dial', 'plugH', 'plugB', 'driver']);
     ctx.wireCord();
-    return Object.keys(parts);
+    return names;
   },
 
   layout(portrait) {
     return portrait ? {
       plugH: [-1.05, 0.035, 2.0, 0, 0, L], plugB: [-1.05, 0.035, 2.75, 0, 0, L],
       bell: [-0.75, 0, 3.45], dial: [0.15, 0, 3.4, 0, -L], tray: [1.0, 0, 3.45],
+      driver: [1.35, 0.085, 2.05, 0, 0, L], dish: [1.0, 0, 2.75],
     } : {
       plugH: [-2.35, 0.035, 0.7, 0, 0, L], plugB: [-1.85, 0.035, 1.25, 0, 0, L],
       bell: [2.3, 0, -0.85], dial: [2.4, 0, 0.25, 0, -L], tray: [2.45, 0, 1.35],
+      driver: [-1.05, 0.085, 1.95, 0, 0, L], dish: [1.35, 0, 1.95],
     };
   },
 
   steps: [
     { t: 'move', item: 'handset', open: true, to: aside, focus: (ctx, E) => ['phone', ctx.root.localToWorld(aside(ctx, E).pos.clone())] },
+    { t: 'tool', tool: 'driver', at: ['screwL', 'screwR'], mode: 'out', dish: 'dish', focus: ['phone', 'driver', 'dish'] },
     {
       t: 'pull', item: 'casing', dir: [0, 1, 0], dist: 0.45, sound: 'open', focus: ['phone'],
       before: (ctx, E, r) => { r.step.rest = E.portrait ? [0.2, 0, 2.3] : [-2.2, 0, -0.5]; r.step.restRot = E.portrait ? [0, 0, 0] : [0, L, 0]; },
@@ -230,6 +235,7 @@ export default {
     { t: 'remove', item: 'oldBell', to: 'tray', at: [0, 0.02, 0], atRot: [0, 0.4, 0], focus: ['phone', 'tray'] },
     { t: 'place', items: ['bell'], slots: ['bellSlot'], focus: ['phone', 'bell'], onSnap: () => sfx.ding() },
     { t: 'place', items: ['casing'], slots: ['casingSlot'], focus: ['phone', 'casing'], onSnap: () => sfx.close() },
+    { t: 'tool', tool: 'driver', at: ['screwL', 'screwR'], mode: 'in', focus: ['phone', 'driver'], after: (ctx, E) => clearTools(ctx, E, ['driver', 'dish']) },
     { t: 'place', items: ['dial'], slots: ['dialSlot'], focus: ['phone', 'dial'], onSnap: () => sfx.click() },
     { t: 'place', items: ['plugH'], slots: ['sockH'], focus: ['handset', 'plugH'], zoom: { margin: 1.5 }, onSnap: () => sfx.plug() },
     { t: 'place', items: ['plugB'], slots: ['sockB'], focus: ['phone', 'plugB'], zoom: { margin: 1.3 }, onSnap: () => sfx.plug() },

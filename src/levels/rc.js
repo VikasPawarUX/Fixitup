@@ -224,6 +224,7 @@ export default {
     r.position.set(0.25, 0, 1.25); r.rotation.y = 0.12;
     const nodes = { main: obj, car: c, remote: r, ...c.userData.screws, shell: c.userData.shell, motorPlug: c.userData.lead, power: r.userData.power, rcover: r.userData.cover };
     let spin = 0;
+    for (const w of Object.values(c.userData.wheels)) w.userData.spinner = true;   // turning on its own axis: its shadow does not change, so it never asks for the shadows to be redrawn (engine _shadows)
     const ctx = {
       root, nodes, loose: new Set(), home: {}, wires: c.userData.wires,
       focus: ['main'],
@@ -239,7 +240,7 @@ export default {
       rolling: 0,
       update(dt) {
         spin += dt * ctx.rolling;
-        for (const w of Object.values(c.userData.wheels)) w.rotation.z = -spin * (w.rotation.y ? -1 : 1);
+        for (const w of Object.values(c.userData.wheels)) { w.userData.spinner = true; w.rotation.z = -spin * (w.rotation.y ? -1 : 1); }   // (a wheel fitted in the repair too)
       },
       dispose() { for (const w of c.userData.wires) w.remove(); },
     };

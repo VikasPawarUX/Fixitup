@@ -21,7 +21,7 @@ sed -e "s|<html lang=\"en\">|<html lang=\"en\" data-poki-build${STAMP:+ data-sav
 $PRELOAD|" index.html > build/stage/index.html
 grep -q poki-sdk.js build/stage/index.html || { echo "SDK tag not added"; exit 1; }
 find build/stage -name .DS_Store -delete
-find build/stage/assets/font -name "*.ttf" ! -name Kalam-Bold.ttf -delete; rm -f build/stage/assets/font/Fredoka-latin.woff2 build/stage/assets/font/OFL-fredoka.txt   # the page loads small Latin WOFF2 subsets (plus the full Kalam, only when a Turkish or Polish letter needs it)
+find build/stage/assets/font -name "*.ttf" -delete; rm -f build/stage/assets/font/Fredoka-latin.woff2 build/stage/assets/font/OFL-fredoka.txt   # the page loads small Latin WOFF2 subsets (Kalam's Latin Extended letters too, only when a Turkish or Polish letter needs them)
 rm -f build/stage/assets/GameIcon.png   # the full-size store icon is uploaded to Poki separately; the page uses icon-192.png
 (cd build/stage && zip -qr -X ../fix-it-up.zip .)
 rm -rf build/stage

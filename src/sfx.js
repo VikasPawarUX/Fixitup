@@ -1,5 +1,6 @@
 // Repair sounds, synthesised on the shared Build It Up! audio bus (so the sound toggle covers them).
 import { audio } from './audio.js';
+import { haptics } from './haptics.js';
 
 const ok = () => audio.ctx && audio.ctx.state === 'running' && audio.sfxOn && !audio.paused && !audio.ad;
 const SCALE = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.5];
@@ -31,9 +32,9 @@ function sweep(f0, f1, t, dur, vol, type = 'sine') {
 const now = () => audio.ctx.currentTime;
 
 export const sfx = {
-  pick() { if (!ok()) return; const t = now(); audio.note(660, t, 0.08, 0.14); noise(t, 0.04, 0.08, 1800, 1); },
+  pick() { haptics.pick(); if (!ok()) return; const t = now(); audio.note(660, t, 0.08, 0.14); noise(t, 0.04, 0.08, 1800, 1); },
   back() { if (!ok()) return; sweep(420, 300, now(), 0.16, 0.08, 'triangle'); },
-  click(t = now(), vol = 0.35) { noise(t, 0.035, vol, 3400, 2.4); audio.note(2200, t, 0.035, 0.03, 'square'); },
+  click(t, vol = 0.35) { if (!ok()) return; t ??= now(); noise(t, 0.035, vol, 3400, 2.4); audio.note(2200, t, 0.035, 0.03, 'square'); },
   // a part locks in: mechanical click plus a rising musical note
   snap(i = 0) {
     if (!ok()) return;
@@ -56,6 +57,7 @@ export const sfx = {
   },
   // the same ratchet, one click at a time, for a turn the player drives (p: 0..1 through the turn)
   ratchetTick(p, out = true) {
+    haptics.tick();
     if (!ok()) return;
     const t = now(), k = Math.round(p * 100);
     noise(t, 0.03, 0.22, out ? 2200 + p * 1800 : 4000 - p * 1800, 3);
@@ -297,5 +299,12 @@ export const sfx = {
   },
   beep() { if (!ok()) return; const t = now(); audio.note(1760, t, 0.06, 0.1, 'square'); audio.note(2349, t + 0.09, 0.06, 0.12, 'square'); },
   win() { if (!ok()) return; audio.win(); },
+  // a tiny high glint as each finishing star lights, stepping up the scale (the last a touch brighter), quiet under
+  // the win tune
+  glint(k = 0, last = false) {
+    if (!ok()) return;
+    const t = now(), f = [2093, 2349.3, 2637, 3136, 3520, 3951][Math.min(5, k)];
+    audio.note(f, t, last ? 0.032 : 0.022, last ? 0.55 : 0.3);
+  },
   step() { if (!ok()) return; audio.step(); },
 };

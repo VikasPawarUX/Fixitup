@@ -15,13 +15,22 @@ import { THREE } from './kit.js';
 const MASK_LAYER = 1;
 const QUAD_VS = `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 const QUAD_FS = `
-  uniform sampler2D tMask; uniform vec2 uTexel; uniform float uPx, uGlow, uAlpha, uGlowA, uFill;
+  uniform sampler2D tMask; uniform vec2 uTexel; uniform float uPx, uGlow, uAlpha, uGlowA, uFill, uSheen, uEdge; uniform vec4 uBox;
   varying vec2 vUv;
   // mask: 1 where the part shows, 0.5 where it is covered (only drawn for a part that is in reach but hidden)
   float on(vec2 p) { return smoothstep(0.2, 0.4, texture2D(tMask, p).r); }
   void main() {
     float m = texture2D(tMask, vUv).r;
-    if (m > 0.98) discard;                                    // on the part itself: leave its colours alone
+    if (m > 0.98) {
+      // on the part itself: leave its colours alone, except while a shine sweeps across it (a repair just done):
+      // a soft warm band running corner to corner over its box on screen
+      if (uSheen < -0.5) discard;
+      vec2 q = (vUv - uBox.xy) / max(uBox.zw - uBox.xy, vec2(1e-4));
+      float b = 1.0 - smoothstep(0.0, 0.1, abs(q.x * 0.62 + q.y * 0.38 - uSheen));
+      if (b < 0.01) discard;
+      gl_FragColor = vec4(1.0, 0.97, 0.88, b * (0.35 + 0.4 * b));
+      return;
+    }
     if (m > 0.3) { gl_FragColor = vec4(1.0, 1.0, 1.0, uFill); return; }   // a faint ghost of the covered part
     float o = 0.0, g = 0.0;
     for (int i = 0; i < TAPS; i++) {
@@ -33,7 +42,7 @@ const QUAD_FS = `
     }
     g /= float(TAPS * 2);
     float edge = smoothstep(0.08, 0.6, o);
-    float a = max(edge * uAlpha, g * uGlowA);
+    float a = max(edge * uAlpha, g * uGlowA) * uEdge;
     if (a < 0.004) discard;
     gl_FragColor = vec4(1.0, 1.0, 1.0, a);
   }`;
@@ -47,7 +56,7 @@ export class Outline {
     this.ghostMat = new THREE.MeshBasicMaterial({ color: 0x808080, toneMapped: false, depthTest: false, depthWrite: false });
     this.ghostMat.color.setScalar(0.5);                       // linear 0.5 in the mask: 'covered'
     this.quadMat = new THREE.ShaderMaterial({
-      uniforms: { tMask: { value: this.mask.texture }, uTexel: { value: new THREE.Vector2() }, uPx: { value: 3.5 }, uGlow: { value: 8 }, uAlpha: { value: 1 }, uGlowA: { value: 0.35 }, uFill: { value: 0 } },
+      uniforms: { tMask: { value: this.mask.texture }, uTexel: { value: new THREE.Vector2() }, uPx: { value: 3.5 }, uGlow: { value: 8 }, uAlpha: { value: 1 }, uGlowA: { value: 0.35 }, uFill: { value: 0 }, uSheen: { value: -1 }, uEdge: { value: 1 }, uBox: { value: new THREE.Vector4(0, 0, 1, 1) } },
       vertexShader: QUAD_VS, fragmentShader: QUAD_FS, transparent: true, depthTest: false, depthWrite: false, toneMapped: false,
       defines: { TAPS: 16 },
     });
@@ -189,6 +198,29 @@ export class Outline {
     if (this.quadMat.defines.TAPS !== taps) { this.quadMat.defines.TAPS = taps; this.quadMat.needsUpdate = true; }
   }
 
+  // the highlighted parts' box on screen, in canvas pixels from the bottom left, padded by pad: true for the whole
+  // frame (a part reaching behind the camera), null when nothing of it is on screen
+  _screenBox(w, h, pad) {
+    // every mesh of the parts (the scene's own bounds leave out effects and frame by a part's framing box instead)
+    const b = (this._sb ??= new THREE.Box3()).makeEmpty(), t = (this._tb ??= new THREE.Box3());
+    for (const o of this.E.highlights) {
+      o.updateWorldMatrix(true, true);
+      o.traverseVisible(m => { if (!m.geometry) return; m.geometry.boundingBox || m.geometry.computeBoundingBox(); b.union(t.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld)); });
+    }
+    if (b.isEmpty()) return true;
+    const c = (this._sc ??= new THREE.Vector3()), cam = this.E.cam; let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < 8; i++) {
+      c.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).applyMatrix4(cam.matrixWorldInverse);
+      if (c.z > -cam.near) return true;
+      c.applyMatrix4(cam.projectionMatrix);
+      const x = (c.x * 0.5 + 0.5) * w, y = (c.y * 0.5 + 0.5) * h;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+    x0 = Math.max(0, Math.floor(x0 - pad)); y0 = Math.max(0, Math.floor(y0 - pad));
+    x1 = Math.min(w, Math.ceil(x1 + pad)); y1 = Math.min(h, Math.ceil(y1 + pad));
+    return x1 > x0 && y1 > y0 ? [x0, y0, x1 - x0, y1 - y0] : null;
+  }
+
   render() {
     const E = this.E, R = E.r;
     if (!E.highlights.size) return;
@@ -205,8 +237,26 @@ export class Outline {
     u.uAlpha.value = 0.86 + 0.14 * beat - (1 - k) * 0.04 * (1 - beat);
     u.uGlowA.value = (0.26 + 0.12 * beat) * (1 + k * 0.9);
     u.uFill.value = this.xray ? 0.14 + 0.08 * beat + k * 0.06 : 0;
+    const sh = this.sheen;
+    u.uSheen.value = sh ? sh.at : -1; u.uEdge.value = sh ? 0 : 1;        // a shine shows no outline
+    if (sh) {
+      // the object's box on screen, as 0..1 across the frame (y up, as the mask is read)
+      const b = E.bounds([sh.o]), c = new THREE.Vector3(); let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+      for (let i = 0; i < 8; i++) {
+        c.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).project(E.cam);
+        const x = c.x * 0.5 + 0.5, y = c.y * 0.5 + 0.5;
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      }
+      u.uBox.value.set(x0, y0, x1, y1);
+    }
+    // the full-screen pass only needs the highlighted parts' area on screen, plus the outline and glow around them:
+    // drawing just that box (a scissor) leaves most of the frame's pixels unsampled
+    const box = this._screenBox(w, h, u.uPx.value + u.uGlow.value + 6);
+    if (!box) return;
     const ac = R.autoClear; R.autoClear = false;
+    if (box !== true) { R.setScissor(box[0], box[1], box[2], box[3]); R.setScissorTest(true); }
     R.render(this.quadScene, this.quadCam);
+    if (box !== true) { R.setScissorTest(false); R.setScissor(0, 0, w, h); }
     R.autoClear = ac;
   }
 }

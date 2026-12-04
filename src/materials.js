@@ -215,8 +215,9 @@ export function makeMaterials() {
     rubber: std({ roughness: 0.88, metalness: 0 }, [0.08, 0.08, 10]),        // soft pads, grips
     metal: std({ roughness: 0.3, metalness: 0.9 }, [0.06, 0.2, 14]),         // screws, shafts, pins
     pcb: std({ roughness: 0.55, metalness: 0 }, [0.04, 0.1, 9]),             // board edges, components
+    worn: std({ roughness: 0.66, metalness: 0.3 }, [0.1, 0.18, 12]),         // old, dull, tarnished metal (worn-out gears)
   };
   M.glass = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.16, depthWrite: false, envMapIntensity: 1.6 });
-  M.solid = new Set(['plastic', 'gloss', 'rubber', 'metal', 'pcb'].map(k => M[k]));
+  M.solid = new Set(['plastic', 'gloss', 'rubber', 'metal', 'pcb', 'worn'].map(k => M[k]));
   return M;
 }

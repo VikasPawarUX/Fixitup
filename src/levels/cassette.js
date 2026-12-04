@@ -222,6 +222,7 @@ export default {
     tape.userData.dirt.forEach((m, i) => { nodes['dirt' + i] = m; });
     if (pl.userData.old) nodes.oldBattery = pl.userData.old;
     let spin = 0;
+    for (const h of Object.values(tape.userData.hubs)) h.userData.spinner = true;   // turning on its own axis: its shadow does not change, so it never asks for the shadows to be redrawn (engine _shadows)
     const ctx = {
       root, nodes, loose: new Set(), home: {},
       focus: ['main'],
@@ -238,6 +239,8 @@ export default {
         spin += dt * (ctx.playing ? 6 * ctx.playing : 0);
         tape.userData.hubs.L.rotation.y = spin; tape.userData.hubs.R.rotation.y = spin;
       },
+      // the dust smudges share one texture drawn for this visit: free it with the level (wiped or not)
+      dispose() { tape.userData.dirt[0]?.material.map?.dispose(); },
     };
     return ctx;
   },
@@ -285,7 +288,7 @@ export default {
 
   steps: [
     { t: 'rub', item: 'cassette', tool: 'cloth', dirt: ['dirt0', 'dirt1', 'dirt2', 'dirt3', 'dirt4', 'dirt5'], px: 700, focus: ['cassette', 'cloth'] },
-    { t: 'place', items: ['pencil'], slots: ['hub'], focus: ['cassette', 'pencil'] },
+    { t: 'place', items: ['pencil'], slots: ['hub'], teach: true, focus: ['cassette', 'pencil'] },
     {
       // the pencil turns with the player's circling (clockwise, a turn and a half) and winds the loose tape back in
       t: 'turn', item: 'pencil', dir: 1, turns: 1.5, anywhere: true, sound: 'rewind', tickEvery: 0.22, focus: ['cassette'], zoom: { margin: 1.5 },
@@ -328,12 +331,13 @@ export default {
       },
     },
     {
-      t: 'pull', item: 'cover', dir: [0, 0, 1], dist: 0.55, sound: 'slide', rest: [0, 0, 1.62], focus: ['player', 'cassette'],
+      // teach: the hand shows the pull at once (only the second level: nobody should be left wondering what to do)
+      t: 'pull', item: 'cover', dir: [0, 0, 1], dist: 0.55, sound: 'slide', rest: [0, 0, 1.62], teach: true, focus: ['player', 'cassette'],
       after: (ctx, E) => { ctx.loose.add('cover'); ctx.home.cover = { pos: ctx.root.worldToLocal(ctx.nodes.cover.getWorldPosition(V())), quat: ctx.nodes.cover.quaternion.clone() }; },
     },
-    { t: 'remove', item: 'oldBattery', to: 'tray', at: [0, 0.06, 0], atRot: [0, 0.4, 0], focus: ['player', 'tray'] },
+    { t: 'remove', item: 'oldBattery', to: 'tray', at: [0, 0.06, 0], atRot: [0, 0.4, 0], teach: true, focus: ['player', 'tray'] },
     { t: 'place', items: ['bat1', 'bat2'], slots: ['batA', 'batB'], focus: ['player', 'bat1', 'bat2'] },
-    { t: 'place', items: ['cover'], slots: ['coverSlot'], focus: ['player', 'cover'] },
+    { t: 'place', items: ['cover'], slots: ['coverSlot'], teach: true, focus: ['player', 'cover'] },
     {
       t: 'tap', item: 'eject', focus: ['player', 'cassette'],
       async run(ctx, E) {
@@ -342,7 +346,7 @@ export default {
         await E.tween(0.4, t => { door.rotation.x = -1.15 * t; }, ease.back);
       },
     },
-    { t: 'place', items: ['cassette'], slots: ['well'], focus: ['player', 'cassette'] },
+    { t: 'place', items: ['cassette'], slots: ['well'], teach: true, focus: ['player', 'cassette'] },
     {
       // the player shuts the door themselves
       t: 'tap', item: 'door', press: false, focus: ['player'],

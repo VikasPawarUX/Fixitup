@@ -188,7 +188,9 @@ export default {
         ringSlot: { parent: cam, pos: V(LENS.x, LENS.y, RING_Z + RING_OUT), quat: Q(), kind: 'ring' },
         flashSlot: { parent: cam, pos: FLASH, quat: Q(), kind: 'flash' },
         hatchSlot: { parent: cam, pos: HATCH, quat: Q(), kind: 'hatch' },
-        filmSlot: { parent: cam, pos: FILM, quat: Q(), kind: 'film' },
+        // the pack is aimed at the bay's opening (its ghost sits half way in there, lit from the moment it's picked
+        // up, with a generous catch round it) rather than at its seat deep under the lens; from there it slides home
+        filmSlot: { parent: cam, pos: FILM, entry: V(0, 0.1, 0.47), quat: Q(), kind: 'film', px: 120, beacon: true },
       },
       update() {},
       dispose() { ctx.photo?.dispose(); },
@@ -244,7 +246,7 @@ export default {
       t: 'tap', item: 'door', press: false, focus: ['cam', 'film'],
       async run(ctx, E) { sfx.open(); await E.tween(0.4, t => { ctx.nodes.door.rotation.x = 1.5 * t; }, ease.out); },
     },
-    { t: 'place', items: ['film'], slots: ['filmSlot'], focus: ['cam', 'film'], onSnap: () => sfx.whirr(0.4) },
+    { t: 'place', items: ['film'], slots: ['filmSlot'], struggle: 3, focus: ['cam', 'film'], onSnap: () => sfx.whirr(0.4) },
     {
       t: 'tap', item: 'door', press: false, focus: ['cam'],
       async run(ctx, E) {

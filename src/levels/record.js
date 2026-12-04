@@ -169,6 +169,7 @@ export default {
     const nodes = { main: obj, player: pl, vinyl, sleeve: slv, record: rec, ...pl.userData };
     pl.traverse(o => { if (o.name && !nodes[o.name]) nodes[o.name] = o; });
     rec.userData.dirt.forEach((m, i) => { nodes['dirt' + i] = m; });
+    pl.userData.platter.userData.spinner = true;   // (and the record on it) turning on its own axis: its shadow does not change, so it never asks for the shadows to be redrawn (engine _shadows)
     const ctx = {
       root, nodes, loose: new Set(), home: {},
       focus: ['main'],

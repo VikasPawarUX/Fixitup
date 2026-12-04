@@ -6,13 +6,15 @@ import { Engine, V, ease } from './engine.js';
 import { Repair } from './repair.js';
 import { audio } from './audio.js';
 import { sfx } from './sfx.js';
+import { haptics } from './haptics.js';
 import { poki } from './poki.js';
 import { LEVELS } from './levels/index.js';
 import { buildWorkshop, layoutDecor, writeTitle, CARD_W } from './workshop.js';
 import { decalTexture } from './materials.js';
 import { makeJournal } from './journal.js';
-import { LANGS, detect, setLang } from './i18n.js';
+import { LANGS, detect, setLang, prepare, lang } from './i18n.js';
 import { relang as relangLetter } from './levels/letter.js';
+import { perf } from './perf.js';
 
 performance.mark('fx:main');
 const $ = id => document.getElementById(id);
@@ -66,10 +68,12 @@ const arrivedLevels = () => benchIds().filter(id => save.arrived.includes(id)).m
 const lockedLevels = () => benchIds().filter(id => !save.arrived.includes(id)).map(byId);
 
 const E = new Engine($('c'));
+perf.mark('engine');
 if (qs.has('debug')) window.E = E;
 audio.musicOn = save.music; audio.sfxOn = save.sfx;
 poki.onAd = on => { audio.setAd(on); E.holdQuality(on); };
 const workshop = buildWorkshop(E);
+perf.mark('workshop');
 
 const isFixed = l => !!save.fixed[l.id];
 let mode = 'boot';
@@ -111,7 +115,7 @@ function benchSpan() {
 const nextUp = () => arrivedLevels().find(i => !save.fixed[LEVELS[i].id]);
 
 function buildStation(i, fixed, locked = false) {
-  const level = LEVELS[i];
+  const level = LEVELS[i], t0 = performance.now();
   const ctx = level.build(E, fixed);
   for (const [k, o] of Object.entries(ctx.nodes)) if (o?.isObject3D && !o.name) o.name = k;
   // strong soft contact shadows under each resting object, sized from its footprint
@@ -132,12 +136,21 @@ function buildStation(i, fixed, locked = false) {
   const pl = placeOf(i);
   group.position.copy(pl.pos); group.quaternion.copy(pl.quat); group.scale.setScalar(pl.scale);
   E.scene.add(group);
-  // objects far outside the view skip their idle animation (the renderer already culls what is off screen)
-  const up = dt => { if (locked || (nav.on && Math.abs(group.position.x - nav.x) > nav.reach + 3)) return; ctx.update?.(dt); };
+  // objects outside the view skip their idle animation (the renderer already culls what is off screen): far along
+  // the shelf, or off the edge of the frame (the benches beside the mat during a repair). The test uses the object's
+  // bounding sphere, padded so a shadow reaching into the frame from just outside still moves with it
+  const lb = E.bounds([group]), sph = { c: group.worldToLocal(lb.getCenter(V())), r: lb.getSize(V()).length() * 0.5 / group.scale.x };
+  const seen = () => {
+    const f = (E._upFrustum ??= { f: new THREE.Frustum(), m: new THREE.Matrix4(), t: -1 });
+    if (f.t !== E.time) { f.t = E.time; E.cam.updateMatrixWorld(); f.f.setFromProjectionMatrix(f.m.multiplyMatrices(E.cam.projectionMatrix, E.cam.matrixWorldInverse)); }
+    return f.f.intersectsSphere((sph.s ??= new THREE.Sphere()).set(group.localToWorld((sph.w ??= V()).copy(sph.c)), sph.r * group.scale.x * 1.3 + 0.3));
+  };
+  const up = dt => { if (locked || (nav.on && Math.abs(group.position.x - nav.x) > nav.reach + 3) || !seen()) return; ctx.update?.(dt); };
   E.updaters.add(up);
   const st = (stations[i] = { i, level, ctx, group, fixed, up, locked });
   if ((fixed || locked) && !level.ending) addTick(st);   // a tick once repaired, a padlock while it waits
   if (locked) fade(st, 1);
+  perf.span('build ' + level.id, performance.now() - t0);
   return st;
 }
 // a waiting object stands solid but dusty and faded, like something long in storage: its own copies of the
@@ -299,6 +312,7 @@ E.afterCamera = () => { const m = workshop.userData.mat; if (m) { m.position.x =
 // ride along with the mat, so they stay put while the bench scrolls. The selected object is the last one the player
 // tapped (repaired or not; it is remembered between visits), or the recommended next one before any tap. Only a tap
 // changes it: scrolling, finishing a repair or a new object arriving never do.
+let homeward = false;           // on the way back to the bench from a repair
 let journal = null, selectedId = known(save.sel) ? save.sel : null;
 const selectedStation = () => stations.find(s => s && s.level.id === selectedId) ?? null;
 function pick(st) {
@@ -310,7 +324,7 @@ function pick(st) {
 function layoutJournal() {
   const t = workshop.userData.title;
   if (!journal || !t) return;
-  if (mode === 'home' && !E.portrait) {
+  if ((mode === 'home' || homeward) && !E.portrait) {      // (on the way home too: the card fades in as the object flies back)
     const hw = Math.max(E.w / 2 - 16, 100) / Math.max(E.view.ppu, 1);       // half the view's width on the mat
     const tw = Math.min(CARD_W, hw * 0.8), jw = Math.min(4.6, hw * 0.92);
     t.scale.setScalar(tw / CARD_W); t.position.set(-hw * 0.5, 0.0195, -2.45);
@@ -359,7 +373,7 @@ function showTitle(on, snap = false) {
 }
 
 function showHome({ snap = false, guide = false } = {}) {
-  mode = 'home';
+  mode = 'home'; homeward = false;
   setTimeout(prepareJournal, 1500);         // any sketch not traced yet (a station rebuilt, a new one arrived)
   showTitle(true, snap);
   active = -1;
@@ -658,6 +672,7 @@ function hideRefix() { refixFor = null; $('refix').classList.add('hidden'); }
 // Scrolling and tapping are off from the first moment until the repair begins.
 async function select(i) {
   if (mode !== 'home') return;
+  const t0 = performance.now();
   if (!stations[i]) { later?.delete(i); buildStation(i, isFixed(LEVELS[i]), !arrivedLevels().includes(i)); }
   pick(stations[i]);
   mode = 'moving';
@@ -691,7 +706,9 @@ async function select(i) {
   if (s.tick) s.tick.visible = false;
   await E.move(s.group, { pos: V(playX, 0, 0), quat: new THREE.Quaternion(), scale: 1, dur: 0.75, arc: 0.6, ez: ease.inOut });
   sfx.drop(); E.squash(ctx.nodes.main, 0.05);
+  const t1 = performance.now();
   startRepair();
+  perf.span('select ' + level.id + ' (trip ' + Math.round(t1 - t0) + ' ms), start repair', performance.now() - t1);
 }
 
 function startRepair() {
@@ -791,7 +808,7 @@ async function finish() {
   }
   E.setPad(playPad());
   E.setFocus(main, { margin: 1.5, ...ctx.viewNow });
-  sfx.win();
+  sfx.win(); haptics.fixed();
   E.ripple(E.bounds(main).getCenter(V()), 1.2);
   const r = ctx.nodes.main, y0 = r.position.y;
   const blobs = ctx.blobs ?? [], by = blobs.map(b => b.position.y), bo = blobs.map(b => b.material.opacity);
@@ -804,6 +821,8 @@ async function finish() {
   blobs.forEach((b, i) => { b.position.y = by[i]; b.material.opacity = bo[i]; });
   E.squash(r, 0.06);
   E.sparks(E.bounds(main).getCenter(V()).add(V(0, 0.5, 0)), 0.6, 10);
+  E.shine(r);                  // and a gleam runs across it, good as new
+  E.twinkle(r, { onGlint: (k, last) => sfx.glint(k, last) });   // with a few stars glinting round it, each a soft chime
   showFixed();
   await E.wait(1.6);
   runner = null;
@@ -826,6 +845,8 @@ async function finish() {
   // one brings the envelope
   if (first) await arriveNext();
   if (first) await arriveEnding();
+  // a language that was still loading when the game opened takes over now, as the next object's page is shown
+  await switchLater();
   // then the highlight moves on and the view glides to the next unfinished object (it waits to be tapped)
   showHome({ guide: true });
 }
@@ -906,9 +927,13 @@ async function goHome() {
   st.group.position.set(playX, 0, 0); st.group.quaternion.identity(); st.group.scale.setScalar(1);
   if (st.tick) st.tick.visible = false;
   nav.x = playX; nav.v = 0; nav.target = null; nav.drag = false; nav.free = true;
+  homeward = true;
   homeFocus();
   nav.speed = 3.4;
   sfx.whoosh();
+  // the card and the object's journal page come back while it is still on its way (the reverse of choosing it),
+  // not once it has landed (showHome then finds them already up)
+  E.wait(0.12).then(() => { if (mode !== 'moving') return; showTitle(true); journal?.show(selectedStation()); });
   await E.move(st.group, { pos: back.pos, quat: back.quat, scale: back.scale, dur: 0.8, arc: 0.6, ez: ease.inOut });
   sfx.drop(); E.squash(st.ctx.nodes.main, 0.05);
   if (st.tick) st.tick.visible = true;
@@ -1035,9 +1060,26 @@ const openLang = () => {
   cur.scrollIntoView({ block: 'nearest' }); cur.focus({ preventScroll: true });
 };
 const closeLang = (back = true) => { langPick.classList.add('hidden'); langRow.setAttribute('aria-expanded', 'false'); if (back) langRow.focus({ preventScroll: true }); };
+// a language that was not ready when the game opened (see the boot): it is got ready in the background (tried
+// again a little later if its file could not be had), and switched to after the next finished repair
+let langLater = null, langLaterReady = false;
+function laterLang(c, ready) {
+  langLater = c;
+  const retry = (n) => prepare(c).then(ok => { if (ok) langLaterReady = true; else if (n) setTimeout(() => retry(n - 1), 8000); });
+  ready.then(ok => { if (ok) langLaterReady = true; else setTimeout(() => retry(3), 8000); });
+}
+async function switchLater() {
+  if (!langLater || !langLaterReady) return;
+  const c = langLater; langLater = null;
+  save.lang = await setLang(c); store();
+  showLang(save.lang);
+  relangLetter();
+  journal?.relang(stations.find(s => s && s.level.id === journal.id));
+}
 async function chooseLang(c) {
+  langLater = null;              // the player's own choice stands
   closeLang(); audio.tap();
-  if (c === save.lang) return;
+  if (c === lang()) return;      // (the language in use: while a late one waits, that is English, whatever was saved)
   showLang(c);
   save.lang = await setLang(c); store();
   showLang(save.lang);
@@ -1065,11 +1107,18 @@ const prepareJournal = () => journal?.prepare(() => (mode === 'home' && !later ?
 function buildLater() {
   if (!later) return;
   if (mode !== 'home') { later = null; return; }
+  // never while a finger is on the screen (a swipe along the bench, a tap starting): the build waits a frame
+  if (E.pointerId !== null || nav.drag) { requestAnimationFrame(buildLater); return; }
   const i = later.values().next().value;
-  if (i == null) { later = null; buildTrail(); showTrail(true); highlightNext(); E.watchQuality(1.5); prepareJournal(); return; }
+  if (i == null) { later = null; perf.mark('bench'); perf.report('bench'); buildTrail(); showTrail(true); highlightNext(); E.watchQuality(1.5); prepareJournal(); return; }
   later.delete(i);
-  if (!stations[i]) buildStation(i, isFixed(LEVELS[i]), !arrivedLevels().includes(i));
-  requestAnimationFrame(buildLater);
+  if (stations[i]) { requestAnimationFrame(buildLater); return; }
+  // its shaders are readied before it is first drawn (in parallel where the browser can), so its arrival never
+  // stalls a frame while the player looks at the bench; it is hidden meanwhile (it stands off to the side anyway)
+  const st = buildStation(i, isFixed(LEVELS[i]), !arrivedLevels().includes(i));
+  st.group.visible = false;
+  const show = () => { st.group.visible = true; requestAnimationFrame(buildLater); };
+  Promise.resolve().then(() => E.r.compileAsync(st.group, E.cam, E.scene)).then(show, show);
 }
 (async () => {
   performance.mark('fx:boot');
@@ -1077,27 +1126,52 @@ function buildLater() {
   const sdkReady = poki.init();
   // the model labels are painted with Lilita One, so it must be ready before the bench is built
   // and the player's language (as chosen before, else the browser's) is fetched alongside them
-  save.lang ??= detect();
-  const langReady = setLang(save.lang).then(c => { save.lang = c; showLang(c); });
-  await Promise.all([document.fonts?.load('40px "Lilita One"'), document.fonts?.load('700 40px Kalam'), langReady]).catch(() => {});
-  await document.fonts?.ready;
+  // none of it may hold the loading screen for long: the fonts and the player's language get 2.5 s together (they
+  // are all asked for by the page itself as it opens, so normally they are long in by then). A language whose words
+  // or handwriting are still on their way opens in English instead, and switches over once the player has finished
+  // the object in hand and is back at the bench, where the next object's name and story are shown (never mid-repair)
+  const within = (p, ms) => Promise.race([Promise.resolve(p).catch(() => {}), new Promise(r => setTimeout(r, ms))]);
+  const want = save.lang ?? detect();
+  let wantOk = false;
+  const wantReady = prepare(want).then(ok => (wantOk = ok));
+  await within(Promise.all([document.fonts?.load('40px "Lilita One"'), document.fonts?.load('700 40px Kalam'), wantReady]), 2500);
+  const first = wantOk ? want : 'en';
+  if (first !== want) laterLang(want, wantReady);
+  await within(setLang(first).then(c => { if (c === want) save.lang = c; showLang(c); perf.mark('lang'); }), 1500);
+  if (first === want) await within(document.fonts?.ready, 1000);   // (all fonts in: but not when one is known to be stalled)
   performance.mark('fx:fonts');
   writeTitle(E, workshop);   // the name written on the cutting mat (it needs the handwriting font)
-  journal = makeJournal(E, workshop.userData.mat);   // and the workshop journal beside it
+  // each page's title starts with the object's place in the journey, as numbered on the bench ("7/10"); the envelope has none
+  const repairs = LEVELS.filter(l => !l.ending).length;
+  journal = makeJournal(E, workshop.userData.mat, l => (l.ending ? '' : `${rank(l.id) + 1}/${repairs}`));   // and the workshop journal beside it
+  perf.mark('journal');
   {
     const g = known(selectedId) ? byId(selectedId) : nextUp() ?? arrivedLevels().at(-1) ?? 0, gx = stationX(g);
-    later = new Set([...arrivedLevels(), ...lockedLevels()].filter(i => i !== g && Math.abs(stationX(i) - gx) > benchOf().dx * 3));
+    // only what the first view of the bench shows is built before the loading screen goes (the selected object and
+    // its neighbours, one each side upright, two on a wide screen): the rest follows one a frame once the bench is
+    // up, nearest first, so the far end of the bench never holds up the start (the build that each object's first
+    // time costs, its code warming up, ran to several hundred ms on a phone for a whole bench's worth)
+    const reach = benchOf().dx * (E.portrait ? 1.2 : 2.2);
+    later = new Set([...arrivedLevels(), ...lockedLevels()].filter(i => i !== g && Math.abs(stationX(i) - gx) > reach).sort((a, b) => Math.abs(stationX(a) - gx) - Math.abs(stationX(b) - gx)));
   }
-  await sdkReady;
-  performance.mark('fx:sdk');
+  // the Poki SDK starts up alongside but never holds the workshop shut: it can take seconds on a slow connection
+  // (it was waited for here, up to 7 s, which made some starts much slower than others). The game says "loaded"
+  // now, and poki.js passes that (and a repair already started) on to the SDK the moment it is ready
+  sdkReady.then(() => perf.mark('sdk'));
+  // the bench's shaders are readied before its first picture, in parallel where the browser can (on a phone a
+  // first draw that compiled them all at once was the longest frame of the start); never waited on for long
+  await within(E.r.compileAsync(E.scene, E.cam), 1500);
+  perf.mark('shaders');
   document.body.classList.remove('booting');
   $('loading').classList.add('hidden');
+  try { sessionStorage.removeItem('fixitup.retry'); } catch (e) {}
   poki.loaded();
   showHome({ snap: true });
   requestAnimationFrame(() => requestAnimationFrame(buildLater));
   E.watchQuality(4);           // the frame rate is judged once the first picture is up (again once the bench is built)
   performance.mark('fx:home');
-  E.r.domElement && requestAnimationFrame(() => requestAnimationFrame(() => performance.mark('fx:frame')));
+  // the home screen is drawn and answers a tap: the loading summary is kept (window.__fxPerf; printed with ?perf)
+  requestAnimationFrame(() => requestAnimationFrame(() => { perf.mark('interactive'); perf.report('interactive'); }));
   // a quick suggestion to put headphones on, which fades away by itself
   // (the settings note steps aside meanwhile and comes back once it has gone)
   const ph = $('phones');

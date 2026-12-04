@@ -264,7 +264,7 @@ export default {
       update(dt) { if (game.live) { stepGame(game, dt); draw(); } },
       power(on) { game.on = on; cab.userData.marqueeMat.emissiveIntensity = on ? 0.9 : 0.22; draw(); },
       draw,
-      dispose() { for (const w of wires) w.remove(); for (const k of ['display', 'oldDisplay']) ctx.nodes[k]?.userData.tex?.dispose(); },
+      dispose() { for (const w of wires) w.remove(); for (const k of ['display', 'oldDisplay']) ctx.nodes[k]?.userData.tex?.dispose(); cab.userData.marqueeMat.map?.dispose(); },   // (the marquee's lettering is drawn for each visit)
     };
     const wires = [E.wire(0x3a3e46, end(null, WIRE_V), end('vplug'), { r: 0.014, lift: 0.08 }), E.wire(0x1a1a1a, end(null, WIRE_P), end('pplug'), { r: 0.016, lift: 0.06 })];
     if (fixed) { game.t = 3; game.x = 50; ctx.power(true); }

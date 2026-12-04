@@ -5,7 +5,7 @@ const timeout = (p, ms, fallback) => Promise.race([p, new Promise(r => setTimeou
 const qs = new URLSearchParams(location.search);
 
 export const poki = {
-  ready: false, playing: false, inAd: false,
+  ready: false, playing: false, inAd: false, isLoaded: false,
   // set by the game: called with true when an ad starts and false when it ends
   onAd: () => {},
 
@@ -19,10 +19,14 @@ export const poki = {
       this.ready = true;
       // debug mode shows fake ads; on by default on localhost, or force with ?pokiDebug
       if (qs.has('pokiDebug') || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) sdk().setDebug(true);
+      // the game does not wait for the SDK to open: whatever it reported meanwhile is passed on now, in order
+      if (this.isLoaded) sdk().gameLoadingFinished();
+      if (this.playing) sdk().gameplayStart();
     } catch (e) { this.ready = false; }
   },
-  loaded() { try { this.ready && sdk().gameLoadingFinished(); } catch (e) {} },
-  start() { if (this.playing) return; this.playing = true; try { this.ready && sdk().gameplayStart(); } catch (e) {} },
+  // the game is up (once; told to the SDK as soon as it is ready, if it is not yet)
+  loaded() { if (this.isLoaded) return; this.isLoaded = true; try { this.ready && sdk().gameLoadingFinished(); } catch (e) {} },
+  start() { if (this.playing) return; this.playing = true; try { this.ready && this.isLoaded && sdk().gameplayStart(); } catch (e) {} },
   stop() { if (!this.playing) return; this.playing = false; try { this.ready && sdk().gameplayStop(); } catch (e) {} },
 
   // Shared ad runner: stops gameplay, mutes and blocks input through onAd, always resolves.
