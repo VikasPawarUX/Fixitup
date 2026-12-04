@@ -31,6 +31,23 @@ function ghostMaterial(color, base, rim) {
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8,
   });
 }
+// a shape's outermost points along 13 directions (both ways): a light stand-in for its outline, kept per geometry
+const DIRS = [[1,0,0],[0,1,0],[0,0,1],[1,1,0],[1,-1,0],[1,0,1],[1,0,-1],[0,1,1],[0,1,-1],[1,1,1],[1,1,-1],[1,-1,1],[1,-1,-1]];
+const hulls = new WeakMap();
+function hull(g) {
+  const pos = g.attributes.position, had = hulls.get(g);
+  if (had && had.v === pos.version) return had.pts;
+  const lo = DIRS.map(() => [Infinity, 0]), hi = DIRS.map(() => [-Infinity, 0]);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    for (let d = 0; d < DIRS.length; d++) { const [a, b, c] = DIRS[d], t = a * x + b * y + c * z; if (t < lo[d][0]) lo[d] = [t, i]; if (t > hi[d][0]) hi[d] = [t, i]; }
+  }
+  const ids = [...new Set([...lo, ...hi].map(e => e[1]))];
+  const pts = ids.map(i => new THREE.Vector3(pos.getX(i), pos.getY(i), pos.getZ(i)));
+  hulls.set(g, { v: pos.version, pts });
+  return pts;
+}
+
 export class Engine {
   constructor(canvas) {
     this.canvas = canvas;
@@ -229,6 +246,48 @@ export class Engine {
     this.goal.aim.set(0, 0, 0).addScaledVector(r, cx).addScaledVector(u, cy);
     this.goal.ppu = ppu;
     if (o.persp) this._fitPersp(freeW, freeH, margin);
+    else this._fitGuard();
+  }
+
+  // Desktop keeps its flat fit (the framing it has always had), but through the lens the parts nearest it (the
+  // bottom of the screen) look a little bigger than the flat fit allows for, and on some window shapes they spilled
+  // past the edge. Check what the lens really shows and, only if something reaches past the edge less a little
+  // breathing room, ease the zoom out just enough, about the same aim: nothing moves when everything already fits.
+  _fitGuard() {
+    const g = this.goal, c = (this._fitCam ??= new THREE.PerspectiveCamera(this.cam.fov, 1, 0.01, 1000));
+    const { back } = this._axes(g.az, g.pol), { top, bottom, left, right } = this.pad, p = V();
+    const room = Math.max(6, Math.min(this.w, this.h) * 0.012);   // on top of the screen's own padding (pad)
+    // the parts' real outline: each mesh's outermost points (worked out once per shape), not boxes, whose corners
+    // stand well clear of anything round. A tool keeps its resting spot (frameBox), so carrying it moves nothing
+    const pts = (this._guardPts ??= []), bx = (this._guardBox ??= new THREE.Box3()), off = (this._guardOff ??= V()); let n = 0;
+    const X0 = left + room, X1 = this.w - right - room, Y0 = top + room, Y1 = this.h - bottom - room;
+    const add = v => (pts[n++] ??= V()).copy(v);
+    for (const o of this.focus) {
+      if (!o) continue;
+      if (o.isVector3) { add(o); continue; }
+      off.set(0, 0, 0);
+      if (o.userData.frameBox) { const fb = o.userData.frameBox; o.userData.frameBox = null; this.bounds([o], bx); o.userData.frameBox = fb; if (bx.isEmpty()) continue; fb.getCenter(off).sub(bx.getCenter(p)); }
+      o.updateWorldMatrix(true, true);
+      o.traverse(m => {
+        if (!m.isMesh || m.userData.fx || !m.visible || !m.geometry?.attributes.position) return;
+        for (let q = m; q; q = q.parent) if (q.userData.noBounds || q.visible === false) return;
+        for (const h of hull(m.geometry)) { add(h); pts[n - 1].applyMatrix4(m.matrixWorld).add(off); }
+      });
+    }
+    for (let it = 0; it < 4; it++) {
+      const hh = this.h / 2 / g.ppu, D = hh / Math.tan(THREE.MathUtils.degToRad(this.cam.fov / 2));
+      c.fov = this.cam.fov; c.aspect = this.w / this.h; c.position.copy(g.aim).addScaledVector(back, D); c.up.set(0, 1, 0); c.lookAt(g.aim);
+      c.near = D * 0.2; c.far = D * 4; c.updateProjectionMatrix(); c.updateMatrixWorld();
+      // how far past each edge the points reach, as a share of the way out from the screen's centre
+      const cx = this.w / 2, cy = this.h / 2; let k = 1;
+      for (let i = 0; i < n; i++) {
+        p.copy(pts[i]).project(c); const sx = (p.x + 1) / 2 * this.w, sy = (1 - p.y) / 2 * this.h;
+        if (sx > X1) k = Math.min(k, (X1 - cx) / (sx - cx)); if (sx < X0) k = Math.min(k, (cx - X0) / (cx - sx));
+        if (sy > Y1) k = Math.min(k, (Y1 - cy) / (sy - cy)); if (sy < Y0) k = Math.min(k, (cy - Y0) / (cy - sy));
+      }
+      if (k >= 0.999) return;
+      g.ppu *= Math.max(0.8, k);
+    }
   }
 
   // the fit above is flat; through the lens, things far away look smaller than things close by. Refine the zoom and

@@ -82,6 +82,18 @@ function stylus(E, worn) {
   return g;
 }
 
+// the lamp's soft round glow (drawn once and shared)
+let glowTex = null;
+function lampGlow() {
+  if (glowTex) return glowTex;
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.25, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  glowTex = new THREE.CanvasTexture(c); glowTex.colorSpace = THREE.SRGBColorSpace;
+  return glowTex;
+}
+
 function player(E, fixed) {
   const grp = new THREE.Group();
   grp.add(E.mesh(g => { g.rbox(2.2, TOP - 0.02, 1.6, 0, 0, 0, C.walnut, { r: 0.05 }); }, 0x3a2010, true, 'plastic'));
@@ -103,9 +115,17 @@ function player(E, fixed) {
   const power = E.mesh(g => { g.rcyl(0.08, 0.05, 0, 0, 0, 0xe9edf2, { b: 0.02 }); }, 0x555555, true, 'metal');
   power.position.set(-0.66, TOP, 0.62); power.name = 'power';
   grp.add(power);
-  const lampMat = new THREE.MeshStandardMaterial({ color: 0x5a1a14, emissive: 0xff5a2a, emissiveIntensity: 0, roughness: 0.3 });
-  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.025, 12, 8), lampMat); lamp.position.set(-0.5, TOP + 0.01, 0.66); lamp.userData.fx = true;
+  // the lamp: a dark green bead when off; on, it lights a clear green with a soft glow round it on the deck, so
+  // it reads at a glance that the player has come on
+  const lampMat = new THREE.MeshStandardMaterial({ color: 0x1f3a26, emissive: 0x3dff72, emissiveIntensity: 0, roughness: 0.3 });
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.038, 16, 10), lampMat); lamp.position.set(-0.5, TOP + 0.014, 0.66); lamp.userData.fx = true;
   grp.add(lamp);
+  // (a green tint rather than added light: on the pale deck added light would only wash out to white)
+  const haloMat = new THREE.MeshBasicMaterial({ map: lampGlow(), color: 0x2fe866, transparent: true, opacity: 0, depthWrite: false, toneMapped: false });
+  const halo = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.34).rotateX(-Math.PI / 2), haloMat);
+  halo.position.set(-0.5, TOP + 0.004, 0.66); halo.visible = false; halo.userData.fx = true; halo.raycast = () => {};
+  grp.add(halo);
+  const lampOn = v => { lampMat.emissiveIntensity = 4 * v; haloMat.opacity = 0.75 * v; halo.visible = v > 0.01; };
   // platter (its rubber mat on top), sitting on the hub
   const platter = new THREE.Group();
   platter.add(E.mesh(g => {
@@ -143,7 +163,7 @@ function player(E, fixed) {
   }, 0x444444, false, 'metal'));
   lid.position.set(0, TOP, -0.79); lid.name = 'lid';
   grp.add(lid);
-  grp.userData = { platter, arm, lid, lampMat, power };
+  grp.userData = { platter, arm, lid, lampMat, lampOn, power };
   return grp;
 }
 
@@ -209,7 +229,8 @@ export default {
   },
 
   steps: [
-    { t: 'pull', item: 'record', dir: [1, 0, 0], dist: 0.7, sound: 'slide', rest: [0.72, 0.012, 0], focus: ['vinyl', 'cloth'] },
+    // the hand shows at once (teach): sliding the record out of its sleeve is not obvious from the sleeve alone
+    { t: 'pull', item: 'record', dir: [1, 0, 0], dist: 0.7, sound: 'slide', rest: [0.72, 0.012, 0], focus: ['vinyl', 'cloth'], teach: true },
     { t: 'rub', item: 'record', tool: 'cloth', dirt: ['dirt0', 'dirt1', 'dirt2', 'dirt3', 'dirt4'], px: 650, focus: ['vinyl', 'cloth'] },
     {
       // the clean record is set aside, the sleeve is put away and the record player comes in
@@ -258,8 +279,7 @@ export default {
       t: 'tap', item: 'power', depth: 0.02, focus: ['player'],
       async run(ctx, E) {
         const { player: pl } = ctx.nodes;
-        pl.userData.lampMat.emissiveIntensity = 2.2;
-        await E.tween(0.8, t => { ctx.spin = 3.5 * t; });
+        await E.tween(0.8, t => { ctx.spin = 3.5 * t; pl.userData.lampOn(Math.min(1, t * 3)); });
         sfx.vinyl();
         const at = pl.localToWorld(PLATTER.clone().setY(0.6));
         for (let i = 0; i < 3; i++) { notes(E, at, 3, [0xffd36a, 0xe8603c, 0xfff6e6][i]); await E.wait(1.2); }
@@ -271,8 +291,9 @@ export default {
   tapHome(ctx, E, fixed) {
     return hop(ctx, E, fixed, () => {
       sfx.vinyl(true);
-      ctx.spin = 3.5; ctx.nodes.lampMat.emissiveIntensity = 2.2;
-      E.wait(1.6).then(() => E.tween(0.6, t => { ctx.spin = 3.5 * (1 - t); })).then(() => { ctx.nodes.lampMat.emissiveIntensity = 0; });
+      const on = ctx.nodes.player.userData.lampOn;
+      ctx.spin = 3.5; on(1);
+      E.wait(1.6).then(() => E.tween(0.6, t => { ctx.spin = 3.5 * (1 - t); on(1 - t); }));
     });
   },
 };

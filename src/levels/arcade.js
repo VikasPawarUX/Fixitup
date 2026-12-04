@@ -344,13 +344,13 @@ export default {
     },
     {
       // push the stick right: the cadet runs under the star
-      t: 'pull', item: 'joystick', dir: [1, 0, 0], dist: 0.08, sound: 'click', focus: ['cab'],
+      t: 'pull', item: 'joystick', dir: [1, 0, 0], dist: 0.08, sound: 'click', focus: ['cab'], phoneZoom: { margin: 1.15 }, dim: false,
       before: (ctx, E, r) => { r.step.rest = JOY.toArray(); },
       after: async (ctx, E) => { ctx.game.tx = ctx.game.sx; for (let i = 0; i < 6; i++) { sfx.tick(i % 2); await E.wait(0.18); } },
     },
     {
       // press A: the cadet jumps and catches the star
-      t: 'tap', item: 'btnA', depth: 0.025, focus: ['cab'],
+      t: 'tap', item: 'btnA', depth: 0.025, focus: ['cab'], phoneZoom: { margin: 1.15 }, dim: false,
       async run(ctx, E) {
         const g = ctx.game;
         sfx.blip();

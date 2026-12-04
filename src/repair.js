@@ -125,14 +125,17 @@ export class Repair {
     const list = (typeof names === 'function' ? names(this.ctx, this.E) : names).map(x => (typeof x === 'string' ? this.n(x) : x)).filter(Boolean);
     // overview steps frame the object and every tool at its resting spot, so the camera holds still;
     // close-up steps (zoom) move in on the detail and dim everything else a little
-    if (!s.zoom) for (const k of Object.keys(this.ctx.home)) { const o = this.n(k); if (o?.userData.frameBox && !list.includes(o)) list.push(o); }
+    // phoneZoom: a close-up only on a phone, where the overview (the object and the tools left on the mat, stacked up
+    // the narrow screen) would leave a small detail far away; desktop keeps the step's own framing
+    const zoom = s.zoom ?? ((this.E.portrait || this.E.mobile) ? s.phoneZoom : undefined);
+    if (!zoom) for (const k of Object.keys(this.ctx.home)) { const o = this.n(k); if (o?.userData.frameBox && !list.includes(o)) list.push(o); }
     const view = this.ctx.viewNow ?? {};
     // on a phone the parts nearest the lens (lowest on screen) look a good deal bigger than a flat fit allows for,
     // and there is no spare room round the edges: fit what the lens really shows, so nothing hangs off the screen
     // (desktop keeps the framing it has always had)
-    const persp = (this.E.portrait || this.E.mobile) && !s.zoom ? { persp: true } : {};
-    this.E.setFocus(list, { ...view, ...persp, ...(s.zoom ? {} : { sym: (this.ctx.symAt?.() ?? this.ctx.root.getWorldPosition(V())) }), ...(s.zoom ?? {}), ...extra });
-    this.E.setDim(s.dim ?? !!s.zoom);
+    const persp = (this.E.portrait || this.E.mobile) && !zoom ? { persp: true } : {};
+    this.E.setFocus(list, { ...view, ...persp, ...(zoom ? {} : { sym: (this.ctx.symAt?.() ?? this.ctx.root.getWorldPosition(V())) }), ...(zoom ?? {}), ...extra });
+    this.E.setDim(s.dim ?? !!zoom);
   }
 
   _setHint(spec) {
@@ -650,6 +653,9 @@ export class Repair {
           }
           E.ripple(o.getWorldPosition(V()), 0.18, 3);
           this._tick();
+          // done with the press: no hint is waiting any more, so the idle hand cannot turn up in the middle of what the
+          // tap plays out (the music box's long finale outlasted the idle wait and the hand pointed at the open lid)
+          this._setHint(null);
           if (s.run) await s.run(this.ctx, this.E, this);
           resolve();
         },
