@@ -411,16 +411,21 @@ export class Repair {
     this._move = p => this.E.handler?.move?.(p);
     for (let k = 0; k < s.at.length; k++) {
       const key = s.at[k], sc = this.n(key);
+      // screwing in: the screw hops from the dish into its hole while the driver goes there too, so the driver
+      // snaps onto the hole the moment it is carried over it (it used to wait where it was let go until the screw
+      // had landed)
+      let hop = null;
+      if (!out) {
+        sc.userData.parent0.attach(sc);
+        hop = E.move(sc, { pos: sc.userData.outPos, quat: Q(), dur: 0.28, arc: 0.35 }).then(() => sfx.click());
+      }
       // on to the next screw by itself
       if (k > 0) await E.move(driver, { pos: at(sc).add(V(0, 0.06, 0)), quat: axis(sc), dur: 0.3, arc: 0.22, ez: ease.inOut });
       if (this.dead) return;
-      if (!out) {
-        // the screw hops from the dish into its hole, then the driver turns it home
-        sc.userData.parent0.attach(sc);
-        await E.move(sc, { pos: sc.userData.outPos, quat: Q(), dur: 0.28, arc: 0.35 });
-        sfx.click();
-      }
-      await E.move(driver, { pos: head(sc), quat: axis(sc), dur: 0.16, ez: ease.out });
+      // where the screw's head will be once it has landed (screwing out: where it is)
+      const top = out ? head(sc) : sc.userData.parent0.localToWorld(sc.userData.outPos.clone().setY(sc.userData.outPos.y + (sc.userData.head ?? 0.06)));
+      await E.move(driver, { pos: top, quat: axis(sc), dur: 0.16, ez: ease.out });
+      await hop;
       if (this.dead) return;
       // this screw's arrow and hint: a ring round the whole screwdriver standing in it (centred on the tool as the
       // camera sees it), and the circling is measured round the same point. It fades once the player is really turning
@@ -987,10 +992,17 @@ export class Repair {
           acc = Math.max(0, acc + (dir ? da * dir : Math.abs(da)));
           apply();
           if (acc - lastTick > (s.tickEvery ?? 0.45)) { lastTick = acc; (sfx[s.sound ?? 'tick'] ?? sfx.click).call(sfx, acc / need); }
-          if (acc >= need) {
+          // `snapAt` (a share of the turn): reaching that far is enough; the part then glides the rest of the way
+          // by itself (`onSnap` runs as it starts), so a target zone can be forgiving
+          if (acc >= need * (s.snapAt ?? 1)) {
             E.handler = null; E.frozen = false; d = null;
             finish();
             (async () => {
+              if (s.snapAt != null && acc < need) {
+                s.onSnap?.(this.ctx, E);
+                const a1 = acc;
+                await E.tween(s.snapSecs ?? 0.35, t => { acc = a1 + (need - a1) * t; apply(); }, ease.out);
+              }
               acc = need; apply();
               if (s.spring) { await E.tween(s.springSecs ?? 0.9, t => { o.rotation[axis] = r0 + sign * need * ratio * (1 - t); }, ease.out); }
               E.ripple(E.bounds([o]).getCenter(V()), 0.2, 3);

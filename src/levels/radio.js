@@ -17,6 +17,25 @@ const KNOB = { vol: V(0.3, 0.32, D / 2), tune: V(0.82, 0.32, D / 2) };
 const COVER = V(0, 0.68, -D / 2 + 0.03);
 const ANT = V(-0.86, H, -0.22);
 const NEEDLE = [0.3, 0.86];                       // the dial needle's travel in x
+// where the station sits on the dial: the end of the needle's travel. Reaching this share of the turn is close
+// enough (a little earlier on a phone), and the needle glides the rest of the way
+const TUNE_AT = { desk: 0.85, phone: 0.78 };
+
+// the station's zone on the dial: a soft-edged band of light behind the needle, yellow while tuning, green once on it
+let zoneTex = null;
+function tuneZone(x0, x1) {
+  if (!zoneTex) {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 32;
+    const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 64, 0);
+    g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.22, 'rgba(255,255,255,1)'); g.addColorStop(0.78, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g; x.fillRect(0, 3, 64, 26);
+    zoneTex = new THREE.CanvasTexture(c); zoneTex.colorSpace = THREE.SRGBColorSpace;
+  }
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, 0.3), new THREE.MeshBasicMaterial({ map: zoneTex, color: 0xffd23f, transparent: true, opacity: 0, depthWrite: false }));
+  m.position.set((x0 + x1) / 2, 0.8, D / 2 + 0.0155);
+  m.userData.fx = true; m.raycast = () => {}; m.renderOrder = 2;
+  return m;
+}
 
 // the front: woven grille cloth with a gold trim and the maker's badge
 function grille(x, w, h) {
@@ -221,12 +240,28 @@ export default {
       },
     },
     {
-      // tune across the band: the needle follows the knob and the station comes in out of the static
+      // tune across the band: the needle follows the knob and the station comes in out of the static. A soft yellow
+      // zone on the dial shows where it is; once the needle reaches it, it glides to the middle, the zone turns
+      // green and the station plays
       t: 'turn', item: 'tuneKnob', axis: 'z', dir: 1, sign: -1, turns: 1.25, focus: ['radio'], zoom: { margin: 1.25 },
+      before: (ctx, E, r) => {
+        const at = (E.portrait || E.mobile) ? TUNE_AT.phone : TUNE_AT.desk;
+        r.step.snapAt = at;
+        const nx = k => NEEDLE[0] + (NEEDLE[1] - NEEDLE[0]) * k, half = nx(1) - nx(at) + 0.012;
+        const zone = ctx.tuneZone = tuneZone(nx(1) - half, Math.min(nx(1) + half, 0.965));
+        ctx.nodes.radio.add(zone);
+        E.tween(0.5, t => { zone.material.opacity = 0.5 * t; });
+      },
       onProgress: (k, ctx) => {
         const n = ctx.nodes.radio.userData.needle;
         n.position.x = NEEDLE[0] + (NEEDLE[1] - NEEDLE[0]) * k;
         ctx.sound?.set(k);
+      },
+      onSnap: (ctx, E) => {
+        const m = ctx.tuneZone?.material; if (!m) return;
+        sfx.click();
+        const c0 = m.color.clone(), c1 = new THREE.Color(0x45d66b);
+        E.tween(0.3, t => { m.color.copy(c0).lerp(c1, t); m.opacity = 0.5 + 0.2 * t; }, ease.out);
       },
       after: async (ctx, E) => {
         ctx.sound?.set(1);
@@ -234,6 +269,9 @@ export default {
         for (let i = 0; i < 3; i++) { notes(E, r.localToWorld(V(-0.5, 1.0, 0.5)), 3, [0xffd36a, 0xf5dfa4, 0xe8603c][i]); E.squash(r, 0.02); await E.wait(1.0); }
         ctx.sound?.stop(1.5);
         ctx.sound = null;
+        // the zone fades away with the music
+        const z = ctx.tuneZone; ctx.tuneZone = null;
+        if (z) { const o = z.material.opacity; await E.tween(0.6, t => { z.material.opacity = o * (1 - t); }); z.removeFromParent(); z.geometry.dispose(); z.material.dispose(); }
       },
     },
   ],

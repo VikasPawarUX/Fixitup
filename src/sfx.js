@@ -247,9 +247,10 @@ export const sfx = {
     return {
       set(k) {
         if (!alive) return;
-        const on = Math.max(0, Math.min(1, (k - 0.72) / 0.28)), tn = now();
-        // static thins and whistles as the needle closes in, the station swells
-        gs.gain.setTargetAtTime(0.11 * (1 - on) * (0.7 + 0.3 * Math.abs(Math.sin(k * 23))), tn, 0.05);
+        k = Math.max(0, Math.min(1, k));
+        const on = Math.max(0, Math.min(1, (k - 0.55) / 0.45)), tn = now();
+        // the static thins steadily all the way along the band (and whistles), the station swells towards the end
+        gs.gain.setTargetAtTime(Math.max(0.0001, 0.11 * Math.pow(1 - k, 0.7) * (0.7 + 0.3 * Math.abs(Math.sin(k * 23)))), tn, 0.05);
         bf.frequency.setTargetAtTime(1200 + k * 1800, tn, 0.05);
         gm.gain.setTargetAtTime(Math.max(0.0001, on * on), tn, 0.08);
       },
