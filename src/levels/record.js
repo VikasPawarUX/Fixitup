@@ -70,13 +70,13 @@ function belt(E) {
   return m;
 }
 
-// a stylus cartridge (worn: dull grey with a bent needle)
+// A stylus cartridge with an aged ivory shell and bent needle when worn.
 function stylus(E, worn) {
   const g = E.mesh(k => {
     // a touch wider and longer than the headshell it hangs under, so it still shows from above
-    k.rbox(0.16, 0.06, 0.21, 0, 0, 0.04, worn ? 0x4a4e56 : 0xd8352a, { r: 0.012 });
-    k.cyl(0.007, 0.007, 0.05, 0, -0.04, 0.12, worn ? 0x8a8276 : 0xe9edf2, { rx: worn ? 0.7 : 0, seg: 6 });
-  }, 0x222222, true, 'gloss');
+    k.rbox(0.16, 0.06, 0.21, 0, 0, 0.04, worn ? 0xd3b788 : 0xd8352a, { r: 0.012 });
+    k.cyl(0.007, 0.007, 0.05, 0, -0.04, 0.12, worn ? 0xb3a79a : 0xe9edf2, { rx: worn ? 0.7 : 0, seg: 6 });
+  }, 0x222222, true, worn ? 'worn' : 'gloss');
   g.userData.kind = worn ? 'oldStylus' : 'stylus';
   g.userData.liftExtra = -0.2;
   return g;
@@ -167,6 +167,26 @@ function player(E, fixed) {
   return grp;
 }
 
+const playerView = { persp: true, margin: 1.12 };
+function playerFrame(ctx, E) {
+  // Reserve space for the open lid, parked record and platter, and stylus tools.
+  const corners = E.portrait
+    ? [[-1.43, 0, -0.95], [1.53, 0, -0.95], [-1.43, 0.2, 3.34], [1.53, 0.2, 3.34]]
+    : [[-3.16, 0.2, -1.69], [3.10, 0.2, -1.69], [-3.16, 0.2, 1.33], [3.10, 0.2, 1.33]];
+  return [...corners, [-1.15, 1.92, -0.4], [1.15, 1.92, -0.4]]
+    .map(at => ctx.root.localToWorld(V(...at)));
+}
+
+function stylusFrame(ctx, E) {
+  if (!E.portrait && !E.mobile) return playerFrame(ctx, E);
+  const { parent, pos } = ctx.slots.stylusSlot;
+  const tip = [-0.28, 0.28].flatMap(x => [-0.25, 0.32].map(z =>
+    parent.localToWorld(pos.clone().add(V(x, 0.12, z)))));
+  const [x, z] = E.portrait ? [0.1, 2.95] : [2.45, 0.05];
+  return [...tip, ...[-0.22, 0.22].flatMap(dx => [-0.23, 0.23].map(dz =>
+    ctx.root.localToWorld(V(x + dx, 0.09, z + dz))))];
+}
+
 export default {
   id: 'record',
   name: 'Record Player',
@@ -202,7 +222,7 @@ export default {
       },
       spin: 0,
       update(dt) { pl.userData.platter.rotation.y -= dt * ctx.spin; },
-      dispose() {},
+      dispose() { ctx.vinyl?.stop(); },
     };
     return ctx;
   },
@@ -232,65 +252,75 @@ export default {
     // the hand shows at once (teach): sliding the record out of its sleeve is not obvious from the sleeve alone
     { t: 'pull', item: 'record', dir: [1, 0, 0], dist: 0.7, sound: 'slide', rest: [0.72, 0.012, 0], focus: ['vinyl', 'cloth'], teach: true },
     { t: 'rub', item: 'record', tool: 'cloth', dirt: ['dirt0', 'dirt1', 'dirt2', 'dirt3', 'dirt4'], px: 650, focus: ['vinyl', 'cloth'] },
-    {
-      // the clean record is set aside, the sleeve is put away and the record player comes in
-      t: 'auto', focus: ['vinyl'],
-      async run(ctx, E) {
-        const { record: rec, sleeve: slv, player: pl, cloth: cl } = ctx.nodes;
-        ctx.loose.delete('cloth'); delete ctx.home.cloth; cl.userData.frameBox = null;
-        E.move(cl, { pos: cl.position.clone().add(V(7, 0, 0)), dur: 0.5, ez: ease.in }).then(() => { cl.visible = false; });
-        E.move(slv, { pos: slv.position.clone().add(V(-8, 0, 0)), dur: 0.55, ez: ease.in }).then(() => { slv.visible = false; });
-        ctx.portraitPlay = E.portrait;
-        sfx.slide();
-        ctx.root.attach(rec);
-        await E.move(rec, { pos: E.portrait ? V(-0.75, 0.0, 1.75) : V(-2.45, 0, 0.6), dur: 0.55, arc: 0.4 });
-        ctx.loose.add('record'); ctx.home.record = homeOf(ctx, rec);
-        rec.userData.frameBox = E.bounds([rec]).clone();
-        pl.visible = true;
-        sfx.whoosh();
-        await E.move(pl, { pos: V(0, 0, 0), dur: 0.6, ez: ease.out });
-        E.squash(pl, 0.05);
+    ...[
+      {
+        // the clean record is set aside, the sleeve is put away and the record player comes in
+        t: 'auto',
+        async run(ctx, E) {
+          const { record: rec, sleeve: slv, player: pl, cloth: cl } = ctx.nodes;
+          ctx.loose.delete('cloth'); delete ctx.home.cloth; cl.userData.frameBox = null;
+          E.move(cl, { pos: cl.position.clone().add(V(7, 0, 0)), dur: 0.5, ez: ease.in }).then(() => { cl.visible = false; });
+          E.move(slv, { pos: slv.position.clone().add(V(-8, 0, 0)), dur: 0.55, ez: ease.in }).then(() => { slv.visible = false; });
+          ctx.portraitPlay = E.portrait;
+          sfx.slide();
+          ctx.root.attach(rec);
+          await E.move(rec, { pos: E.portrait ? V(-0.75, 0.0, 1.75) : V(-2.45, 0, 0.6), dur: 0.55, arc: 0.4 });
+          ctx.loose.add('record'); ctx.home.record = homeOf(ctx, rec);
+          rec.userData.frameBox = E.bounds([rec]).clone();
+          pl.visible = true;
+          sfx.whoosh();
+          await E.move(pl, { pos: V(0, 0, 0), dur: 0.6, ez: ease.out });
+          E.squash(pl, 0.05);
+        },
       },
-    },
-    {
-      t: 'tap', item: 'lid', press: false, focus: ['player'],
-      async run(ctx, E) { sfx.open(); await E.tween(0.5, t => { ctx.nodes.lid.rotation.x = -1.25 * t; }, ease.out); },
-    },
-    {
-      t: 'pull', item: 'platter', dir: [0, 1, 0], dist: 0.4, sound: 'open', focus: ['player'],
-      before: (ctx, E, r) => { r.step.rest = E.portrait ? [0.85, 0, 1.75] : [-2.45, 0, -1.0]; },
-      after: (ctx) => loosen(ctx, 'platter'),
-    },
-    { t: 'place', items: ['belt'], slots: ['beltSlot'], focus: ['player', 'belt'], zoom: { margin: 1.4 }, onSnap: () => sfx.click() },
-    { t: 'place', items: ['platter'], slots: ['platterSlot'], focus: ['player', 'platter'], onSnap: () => sfx.drop() },
-    { t: 'remove', item: 'oldStylus', to: 'tray', at: [0, 0.06, 0], atRot: [0, 0.5, 0], focus: ['player', 'tray'], zoom: { margin: 1.5 } },
-    { t: 'place', items: ['newStylus'], slots: ['stylusSlot'], focus: ['player', 'newStylus'], onSnap: () => sfx.click() },
-    { t: 'place', items: ['record'], slots: ['recordSlot'], focus: ['player', 'record'], onSnap: () => sfx.drop() },
-    {
-      // swing the tonearm across: drag its head round the pivot until the needle is over the lead-in groove
-      t: 'turn', item: 'arm', axis: 'y', at: [0, 0, 0], dir: 1, sign: -1, turns: (ARM_PLAY - ARM_REST) / (Math.PI * 2), tickEvery: 0.2, sound: 'tick', focus: ['player'],
-      after: async (ctx, E) => {
-        const arm = ctx.nodes.arm, y0 = arm.position.y;
-        await E.tween(0.35, t => { arm.position.y = y0 - 0.03 * t; }, ease.inOut);
-        sfx.click();
+      {
+        t: 'tap', item: 'lid', press: false,
+        async run(ctx, E) { sfx.open(); await E.tween(0.5, t => { ctx.nodes.lid.rotation.x = -1.25 * t; }, ease.out); },
       },
-    },
-    {
-      t: 'tap', item: 'power', depth: 0.02, focus: ['player'],
-      async run(ctx, E) {
-        const { player: pl } = ctx.nodes;
-        await E.tween(0.8, t => { ctx.spin = 3.5 * t; pl.userData.lampOn(Math.min(1, t * 3)); });
-        sfx.vinyl();
-        const at = pl.localToWorld(PLATTER.clone().setY(0.6));
-        for (let i = 0; i < 3; i++) { notes(E, at, 3, [0xffd36a, 0xe8603c, 0xfff6e6][i]); await E.wait(1.2); }
-        await E.wait(0.8);
+      {
+        t: 'pull', item: 'platter', dir: [0, 1, 0], dist: 0.4, sound: 'open',
+        before: (ctx, E, r) => { r.step.rest = E.portrait ? [0.85, 0, 1.75] : [-2.45, 0, -1.0]; },
+        after: (ctx) => loosen(ctx, 'platter'),
       },
-    },
+      { t: 'place', items: ['belt'], slots: ['beltSlot'], onSnap: () => sfx.click() },
+      { t: 'place', items: ['platter'], slots: ['platterSlot'], onSnap: () => sfx.drop() },
+      { t: 'remove', item: 'oldStylus', to: 'tray', at: [0, 0.06, 0], atRot: [0, 0.5, 0] },
+      { t: 'place', items: ['newStylus'], slots: ['stylusSlot'], focus: stylusFrame, onSnap: () => sfx.click() },
+      { t: 'place', items: ['record'], slots: ['recordSlot'], onSnap: () => sfx.drop() },
+      {
+        // swing the tonearm across: drag its head round the pivot until the needle is over the lead-in groove
+        t: 'turn', item: 'arm', axis: 'y', at: [0, 0, 0], dir: 1, sign: -1, turns: (ARM_PLAY - ARM_REST) / (Math.PI * 2), tickEvery: 0.2, sound: 'tick',
+        after: async (ctx, E) => {
+          const arm = ctx.nodes.arm, y0 = arm.position.y;
+          await E.tween(0.35, t => { arm.position.y = y0 - 0.03 * t; }, ease.inOut);
+          sfx.click();
+        },
+      },
+      {
+        t: 'tap', item: 'power', depth: 0.02,
+        async run(ctx, E) {
+          const { player: pl } = ctx.nodes;
+          await E.tween(0.8, t => { ctx.spin = 3.5 * t; pl.userData.lampOn(Math.min(1, t * 3)); });
+          ctx.vinyl = sfx.vinyl();
+          const at = pl.localToWorld(PLATTER.clone().setY(0.6));
+          notes(E, at, 5, [0xffd36a, 0xe8603c, 0xfff6e6]);
+          await E.wait(0.35);
+        },
+      },
+    ].map(step => ({ ...step, focus: step.focus ?? playerFrame, zoom: playerView, dim: false })),
   ],
+
+  returnToShelf(ctx) { ctx.vinyl?.fade(0.6); },
 
   tapHome(ctx, E, fixed) {
     return hop(ctx, E, fixed, () => {
-      sfx.vinyl(true);
+      ctx.vinyl?.stop();
+      const preview = ctx.vinyl = sfx.vinyl(true);
+      E.wait(1.6).then(() => {
+        if (ctx.vinyl !== preview) return;
+        preview?.stop();
+        ctx.vinyl = null;
+      });
       const on = ctx.nodes.player.userData.lampOn;
       ctx.spin = 3.5; on(1);
       E.wait(1.6).then(() => E.tween(0.6, t => { ctx.spin = 3.5 * (1 - t); on(1 - t); }));

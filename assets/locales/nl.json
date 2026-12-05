@@ -52,6 +52,11 @@
       "name": "Arcadekast",
       "note": "Nog één munt. Nog één kans op de highscore."
     },
+    "fan": { "name": "Retroventilator", "note": "We praatten in de ventilator om onze stemmen te horen trillen." },
+    "vcr": { "name": "Videorecorder", "note": "Filmavond begon met de klik van een videoband." },
+    "television": { "name": "Beeldbuistelevisie", "note": "Tekenfilms op zaterdag waren het leukst als we op het kleed zaten." },
+    "computer": { "name": "Retro-desktopcomputer", "note": "Het diskettestation zoemde voordat ons allereerste spel begon." },
+    "typewriter": { "name": "Mechanische typemachine", "note": "In de kamer ernaast hoorde je hoe iemand een brief typte." },
     "letter": {
       "name": "Voor jou",
       "note": "Een klein envelopje op de werkbank, voor wie alles heeft gerepareerd."

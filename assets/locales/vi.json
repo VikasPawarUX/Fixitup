@@ -22,6 +22,11 @@
     "musicbox": { "name": "Hộp nhạc", "note": "Một giai điệu nhỏ xíu có thể gợi lại cả ngàn kỷ niệm." },
     "phone": { "name": "Điện thoại cổ", "note": "Hồi gọi cho bạn là phải nhớ thuộc lòng số điện thoại." },
     "arcade": { "name": "Máy chơi game thùng", "note": "Thêm một đồng xu. Thêm một lần thử phá kỷ lục." },
+    "fan": { "name": "Quạt điện cổ điển", "note": "Chúng tôi nói trước quạt để nghe giọng mình rung lên." },
+    "vcr": { "name": "Đầu máy VHS", "note": "Buổi xem phim bắt đầu bằng tiếng cạch của cuộn băng." },
+    "television": { "name": "Tivi bóng đèn hình", "note": "Sáng thứ Bảy, ngồi trên thảm xem hoạt hình là thích nhất." },
+    "computer": { "name": "Máy tính để bàn cổ điển", "note": "Ổ đĩa mềm kêu rè rè trước trò chơi đầu tiên của chúng tôi." },
+    "typewriter": { "name": "Máy đánh chữ cơ", "note": "Từ phòng bên vẫn nghe tiếng ai đó gõ một lá thư." },
     "letter": { "name": "Gửi bạn", "note": "Một phong thư nhỏ để lại trên bàn, dành cho người đã sửa lại mọi thứ." }
   },
   "letter": {

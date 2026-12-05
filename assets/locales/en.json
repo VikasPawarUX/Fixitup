@@ -22,6 +22,11 @@
     "musicbox": { "name": "Music Box", "note": "A tiny melody that could bring back a thousand memories." },
     "phone": { "name": "Vintage Telephone", "note": "When calling a friend meant remembering their phone number." },
     "arcade": { "name": "Arcade Machine", "note": "One more coin. One more chance to beat the high score." },
+    "fan": { "name": "Retro Electric Fan", "note": "We talked into the fan to hear our voices wobble." },
+    "vcr": { "name": "VCR", "note": "Movie night began with the clunk of a tape." },
+    "television": { "name": "CRT Television", "note": "Saturday cartoons looked best when we sat on the carpet." },
+    "computer": { "name": "Retro Desktop Computer", "note": "The floppy drive whirred before our very first game." },
+    "typewriter": { "name": "Mechanical Typewriter", "note": "You could hear a letter being written from the next room." },
     "letter": { "name": "For You", "note": "A little envelope left on the bench, for whoever fixed everything." }
   },
   "letter": {

@@ -52,6 +52,11 @@
       "name": "Máquina recreativa",
       "note": "Una moneda más. Una oportunidad más de batir el récord."
     },
+    "fan": { "name": "Ventilador eléctrico retro", "note": "Hablábamos hacia el ventilador para oír cómo temblaban nuestras voces." },
+    "vcr": { "name": "Reproductor VHS", "note": "La noche de cine empezaba con el clic de una cinta." },
+    "television": { "name": "Televisor de tubo", "note": "Los dibujos del sábado se veían mejor sentados en la alfombra." },
+    "computer": { "name": "Ordenador de sobremesa retro", "note": "La disquetera zumbó antes de nuestro primer juego." },
+    "typewriter": { "name": "Máquina de escribir mecánica", "note": "Desde la habitación de al lado se oía cómo escribían una carta." },
     "letter": {
       "name": "Para ti",
       "note": "Un pequeño sobre en el banco de trabajo, para quien lo arregló todo."

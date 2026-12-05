@@ -34,7 +34,13 @@ const lidRest = E => (E.portrait ? V(-0.05, 0.02, 1.3) : V(1.15, 0.02, 0.8));
 const fitShot = (ctx, E) => {
   if (ctx.fitShot?.portrait !== E.portrait) {
     const box = E.bounds(['lid', 'joystick', 'btnA', 'btnB'].map(k => ctx.nodes[k]));
-    ctx.fitShot = { portrait: E.portrait, pts: [...panelArea(ctx), box.min.clone(), box.max.clone()] };
+    // on a phone every corner of the parts counts (the joystick lies at the near left, a corner the two
+    // opposite ones leave out, so it sat against the screen's edge); wide screens keep their framing
+    if (E.portrait || E.mobile) box.expandByVector(V(0.12, 0, 0.08));    // and a little room round them for a finger
+    const corners = (E.portrait || E.mobile)
+      ? [box.min.x, box.max.x].flatMap(x => [box.min.y, box.max.y].flatMap(y => [box.min.z, box.max.z].map(z => V(x, y, z))))
+      : [box.min.clone(), box.max.clone()];
+    ctx.fitShot = { portrait: E.portrait, pts: [...panelArea(ctx), ...corners] };
   }
   return ctx.fitShot.pts;
 };
@@ -69,7 +75,7 @@ function drawGame(x, g) {
   x.fillStyle = '#ff6a5a'; x.fillRect(g.x - 1, 60 + g.y, 2, 4);   // antenna
   // score and the cheer
   x.font = '8px monospace'; x.textAlign = 'left'; x.fillStyle = '#ffffff'; x.fillText('SCORE ' + String(g.score).padStart(4, '0'), 4, 3);
-  if (g.caught && Math.floor(g.t * 5) % 2) { x.textAlign = 'center'; x.font = 'bold 12px monospace'; x.fillStyle = '#ff6ad5'; x.fillText('NICE!', SW / 2, 30); }
+  if (g.caught) { x.textAlign = 'center'; x.font = 'bold 12px monospace'; x.fillStyle = '#ff6ad5'; x.fillText('NICE!', SW / 2, 30); }
   for (const p of g.fx) { x.fillStyle = p.c; x.fillRect(Math.round(p.x), Math.round(p.y), 2, 2); }
 }
 function stepGame(g, dt) {
@@ -228,11 +234,27 @@ function cabinet(E, fixed) {
   return grp;
 }
 
+const displayView = { persp: true, margin: 1.12 };
+function displayFrame(ctx, E) {
+  const corners = E.portrait ? [[-0.96, 0, -1.98], [1.15, 0, 4.01]] : [[-2.9, 0, -0.64], [2.88, 0, 1.77]];
+  return [...corners, [-0.59, 2.04, -0.53], [0.59, 2.04, 0.53], [0.93, 0.67, 2.65]].map(at => ctx.root.localToWorld(V(...at)));
+}
+
+const gameCamera = view => ({ ...view, pol: view.pol + 0.14, speed: 3.2 });
+const gameZoom = { persp: true, margin: 1.15 };
+
+function connectorFrame(ctx, E) {
+  if (!E.portrait && !E.mobile) return displayFrame(ctx, E);
+  return [-0.42, 0.48].flatMap(x => [0.04, SOCK_V.y + 0.22].flatMap(y =>
+    [-0.69, 0.02].map(z => ctx.nodes.cab.localToWorld(V(x, y, z)))));
+}
+
 export default {
   id: 'arcade',
   name: 'Arcade Cabinet',
   memory: { name: 'Arcade Machine', note: 'One more coin. One more chance to beat the high score.' },   // the workshop journal's page for it
   view: { az: 0, pol: 0.95, polPortrait: 0.86 },
+  celebrationView: gameCamera,
   benchScale: 1.3,
   benchDz: 1.2,          // a tall cabinet: it stands a little forward of the back row so its top stays in view
 
@@ -281,7 +303,7 @@ export default {
 
   layout(portrait) {
     return portrait ? {
-      joystick: [-0.95, 0, 2.6], btnA: [-0.5, 0, 2.65], btnB: [-0.2, 0, 2.5], display: [0.55, 0.36, 2.65, 0, -L],
+      joystick: [-0.78, 0, 2.6], btnA: [-0.4, 0, 2.65], btnB: [-0.12, 0, 2.5], display: [0.55, 0.36, 2.65, 0, -L],
       tray: [0.0, 0, 3.5],
     } : {
       joystick: [2.15, 0, -0.95], btnA: [2.05, 0, -0.25], btnB: [2.45, 0, -0.3], display: [2.35, 0.36, 0.65, 0, -L],
@@ -321,19 +343,19 @@ export default {
       after: (ctx, E) => { ctx.root.attach(ctx.nodes.rear); loosen(ctx, 'rear'); loosen(ctx, 'pplug'); workLight(ctx, E, true); },
     },
     {
-      t: 'pull', item: 'vplug', dir: [0, -0.16, -1], dist: 0.2, focus: ['cab'], zoom: { margin: 1.3 },
+      t: 'pull', item: 'vplug', dir: [0, -0.16, -1], dist: 0.2, focus: connectorFrame, zoom: displayView, dim: false,
       rest: [-0.12, 0.1, -0.3], restRot: [0, -0.3, L],
       after: (ctx) => loosen(ctx, 'vplug'),
     },
-    { t: 'remove', item: 'oldDisplay', to: 'tray', at: [0, 0.36, 0], atRot: [-L, 0, 0.2], focus: ['cab', 'tray'] },
-    { t: 'place', items: ['display'], slots: ['dispSlot'], focus: ['cab', 'display'], onSnap: () => sfx.drop() },
-    { t: 'place', items: ['vplug'], slots: ['sockV'], focus: ['cab'], zoom: { margin: 1.3 }, onSnap: () => sfx.plug() },
-    { t: 'place', items: ['pplug'], slots: ['sockP'], focus: ['cab'], zoom: { margin: 1.3 }, onSnap: () => sfx.plug() },
+    { t: 'remove', item: 'oldDisplay', to: 'tray', at: [0, 0.36, 0], atRot: [-L, 0, 0.2], focus: displayFrame, zoom: displayView, dim: false },
+    { t: 'place', items: ['display'], slots: ['dispSlot'], focus: displayFrame, zoom: displayView, dim: false, onSnap: () => sfx.drop() },
+    { t: 'place', items: ['vplug'], slots: ['sockV'], focus: connectorFrame, zoom: displayView, dim: false, onSnap: () => sfx.plug() },
+    { t: 'place', items: ['pplug'], slots: ['sockP'], focus: connectorFrame, zoom: displayView, dim: false, onSnap: () => sfx.plug() },
     { t: 'place', items: ['rear'], slots: ['backSlot'], focus: ['cab', 'rear'], onSnap: () => sfx.close(), after: (ctx, E) => workLight(ctx, E, false) },
     { t: 'flip', item: 'cab', axis: 'y', angle: Math.PI, lift: 0.3, focus: ['cab'] },
     {
       // switch on: the marquee lights and the game boots
-      t: 'tap', item: 'power', press: false, focus: ['cab'],
+      t: 'tap', item: 'power', press: false, focus: ['cab'], zoom: gameZoom, cameraView: gameCamera, dim: false,
       async run(ctx, E) {
         const p = ctx.nodes.power;
         await E.tween(0.12, t => { p.rotation.x = -0.4 * t; });
@@ -344,20 +366,27 @@ export default {
     },
     {
       // push the stick right: the cadet runs under the star
-      t: 'pull', item: 'joystick', dir: [1, 0, 0], dist: 0.08, sound: 'click', focus: ['cab'], phoneZoom: { margin: 1.15 }, dim: false,
+      t: 'pull', item: 'joystick', dir: [1, 0, 0], dist: 0.08, sound: 'click', focus: ['cab'], zoom: gameZoom, cameraView: gameCamera, dim: false,
       before: (ctx, E, r) => { r.step.rest = JOY.toArray(); },
       after: async (ctx, E) => { ctx.game.tx = ctx.game.sx; for (let i = 0; i < 6; i++) { sfx.tick(i % 2); await E.wait(0.18); } },
     },
     {
       // press A: the cadet jumps and catches the star
-      t: 'tap', item: 'btnA', depth: 0.025, focus: ['cab'], phoneZoom: { margin: 1.15 }, dim: false,
-      async run(ctx, E) {
+      t: 'tap', item: 'btnA', depth: 0.025, focus: ['cab'], zoom: gameZoom, cameraView: gameCamera, dim: false,
+      async run(ctx, E, runner) {
         const g = ctx.game;
         sfx.blip();
-        g.onCatch = () => { sfx.coin(); E.sparks(ctx.nodes.display.localToWorld(V(0, 0, 0.05)), 0.4, 6); };
+        const caught = new Promise(resolve => {
+          g.onCatch = () => {
+            sfx.coin();
+            E.sparks(ctx.nodes.display.localToWorld(V(0, 0, 0.05)), 0.4, 6);
+            resolve(true);
+          };
+        });
         g.vy = -170; g.y = -0.01;
-        await E.wait(2.2);
-        sfx.win?.();
+        const success = await Promise.race([caught, E.wait(0.95).then(() => false)]);
+        g.onCatch = null;
+        if (success && !runner.dead) await E.wait(0.28);
       },
     },
   ],

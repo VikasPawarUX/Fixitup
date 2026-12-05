@@ -142,11 +142,14 @@ function musicBox(E, fixed) {
   return grp;
 }
 
+const dancerCamera = view => ({ ...view, pol: view.pol + 0.07, speed: 3.2, persp: true });
+
 export default {
   id: 'musicbox',
   name: 'Music Box',
   memory: { name: 'Music Box', note: 'A tiny melody that could bring back a thousand memories.' },   // the workshop journal's page for it
   view: { az: 0, pol: 0.62, polPortrait: 0.5 },
+  celebrationView: dancerCamera,
 
   build(E, fixed) {
     const root = new THREE.Group(), obj = new THREE.Group();
@@ -224,7 +227,8 @@ export default {
     { t: 'turn', item: 'key', axis: 'z', dir: 1, sign: -1, turns: 2, tickEvery: 0.4, focus: ['mbox'], zoom: { margin: 1.5 } },
     {
       // open the lid: the tune plays, the dancer turns and the box glows warm inside
-      t: 'tap', item: 'lid', press: false, focus: (ctx) => ['mbox', ctx.nodes.mbox.localToWorld(V(0, H + 1.05, -D / 2 - 0.3))],
+      t: 'tap', item: 'lid', press: false, cameraView: dancerCamera,
+      zoom: { margin: 1.15 }, dim: false, focus: (ctx) => ['mbox', ctx.nodes.mbox.localToWorld(V(0, H + 1.05, -D / 2 - 0.3))],
       async run(ctx, E) {
         const { mbox: b, lid, figure: f } = ctx.nodes, glow = b.userData.glow;
         sfx.open();

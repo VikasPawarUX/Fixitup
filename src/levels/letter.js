@@ -1,4 +1,4 @@
-// The ending — a cream envelope marked "For You" that comes to the bench once all ten objects are repaired. On the
+// The ending — a cream envelope marked "For You" that comes to the bench once all repair objects are repaired. On the
 // mat a brass letter opener lies beside it: slide it along the sealed edge and the letter inside slides out and
 // unfolds, a short handwritten thank-you from the maker. Opened, the envelope stays on the bench (the letter
 // peeking from its slit) and tapping it brings the letter out again, with nothing to cut.
@@ -132,7 +132,7 @@ function paintLetter(x, W, H) {
 }
 
 // the envelope's flap side: the flap's edges, a wax seal's halo, and "For You" across the lower half
-function paintEnvelope(x, W, H) {
+function paintEnvelope(x, W, H, labelled = true) {
   paper(x, W, H, { seed: 9 });
   x.strokeStyle = 'rgba(120,92,52,0.32)'; x.lineWidth = W * 0.004; x.lineCap = 'round'; x.lineJoin = 'round';
   const tipY = H * 0.56;
@@ -142,28 +142,30 @@ function paintEnvelope(x, W, H) {
   // a faint shadow under the flap's edge
   x.strokeStyle = 'rgba(90,60,30,0.08)'; x.lineWidth = W * 0.012;
   x.beginPath(); x.moveTo(W * 0.04, H * 0.07); x.quadraticCurveTo(W * 0.3, tipY * 0.82, W * 0.5, tipY + 6); x.quadraticCurveTo(W * 0.7, tipY * 0.82, W * 0.96, H * 0.07); x.stroke();
-  // "For You", with a little underline
-  const label = t('letter.envelope', 'For You');
-  let fs = Math.round(H * 0.2);
-  x.font = hand(fs);
-  const lw = x.measureText(label).width;
-  if (lw > W * 0.62) fs = Math.floor(fs * W * 0.62 / lw);          // a longer phrase, written a little smaller
-  x.fillStyle = BROWN; x.font = hand(fs); x.textAlign = 'center'; x.textBaseline = 'alphabetic';
-  x.save(); x.translate(W * 0.5, H * 0.86); x.rotate(-0.04); x.fillText(label, 0, 0);
-  x.strokeStyle = 'rgba(233,177,58,0.9)'; x.lineWidth = H * 0.018; x.lineCap = 'round';
-  x.beginPath(); x.moveTo(-W * 0.17, H * 0.045); x.quadraticCurveTo(0, H * 0.025, W * 0.17, H * 0.04); x.stroke();
-  x.restore();
+  if (labelled) {
+    // "For You", with a little underline
+    const label = t('letter.envelope', 'For You');
+    let fs = Math.round(H * 0.2);
+    x.font = hand(fs);
+    const lw = x.measureText(label).width;
+    if (lw > W * 0.62) fs = Math.floor(fs * W * 0.62 / lw);          // a longer phrase, written a little smaller
+    x.fillStyle = BROWN; x.font = hand(fs); x.textAlign = 'center'; x.textBaseline = 'alphabetic';
+    x.save(); x.translate(W * 0.5, H * 0.86); x.rotate(-0.04); x.fillText(label, 0, 0);
+    x.strokeStyle = 'rgba(233,177,58,0.9)'; x.lineWidth = H * 0.018; x.lineCap = 'round';
+    x.beginPath(); x.moveTo(-W * 0.17, H * 0.045); x.quadraticCurveTo(0, H * 0.025, W * 0.17, H * 0.04); x.stroke();
+    x.restore();
+  }
   // a soft coffee ring by one corner, from a life on the workbench
   x.strokeStyle = 'rgba(150,100,50,0.08)'; x.lineWidth = W * 0.01;
   x.beginPath(); x.arc(W * 0.86, H * 0.75, H * 0.12, 0.4, Math.PI * 1.7); x.stroke();
 }
 
 // ---------- the parts ----------
-function envelope(E, open) {
+export function envelope(E, open, { labelled = true } = {}) {
   const grp = new THREE.Group();
   const body = E.mesh(g => { g.rbox(EW, ET, ED, 0, EY, 0, PAPER, { r: 0.012 }); }, PAPER_EDGE, true, 'rubber');
   grp.add(body);
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(EW - 0.02, ED - 0.02).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: writtenTexture(1100, 650, paintEnvelope), roughness: 0.92, transparent: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false }));
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(EW - 0.02, ED - 0.02).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: writtenTexture(1100, 650, (x, w, h) => paintEnvelope(x, w, h, labelled)), roughness: 0.92, transparent: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false }));
   face.position.y = TOP + 0.001; face.userData.fx = true; face.raycast = () => {};
   grp.add(face);
   // the wax seal at the flap's tip
@@ -177,6 +179,11 @@ function envelope(E, open) {
   slit.userData.fx = true; slit.raycast = () => {}; slit.renderOrder = 2;
   grp.add(slit);
   grp.userData = { slit };
+  if (!labelled) grp.userData.labelEnvelope = () => {
+    face.material.map.dispose();
+    face.material.map = writtenTexture(1100, 650, paintEnvelope);
+    delete grp.userData.labelEnvelope;
+  };
   return grp;
 }
 
@@ -270,14 +277,19 @@ function fold2(lt, top, bot) {
 export default {
   id: 'letter',
   name: 'For You',
-  ending: true,          // not a repair: no number on the bench, no tick, no celebration; it waits for all ten
+  ending: true,          // not a repair: no number on the bench, no tick, no celebration; it waits for the last repair
   memory: { name: 'For You', note: 'A little envelope left on the bench, for whoever fixed everything.' },
   view: { az: 0, pol: 0.5, polPortrait: 0.42 },
 
-  build(E, fixed) {
+  build(E, fixed, delivered) {
     const root = new THREE.Group(), obj = new THREE.Group();
     root.add(obj);
-    const env = envelope(E, fixed);
+    const env = delivered ?? envelope(E, fixed);
+    if (delivered) {
+      env.position.set(0, 0, 0);
+      env.quaternion.identity();
+      env.scale.setScalar(1);
+    }
     env.name = 'env';
     obj.add(env);
     const lt = letter(E);

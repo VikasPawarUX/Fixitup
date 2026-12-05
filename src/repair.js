@@ -22,7 +22,7 @@ import { slotRings } from './slotring.js';
 
 const LIFT = 0.42;
 const Q = (x = 0, y = 0, z = 0) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z));
-const actions = s => s.t === 'tool' ? s.at.length : s.t === 'place' ? s.slots.length : s.t === 'remove' && s.items ? s.items.length : s.t === 'auto' ? 0 : 1;
+const actions = s => s.t === 'solder' ? s.points.length : s.t === 'circuit' ? s.items.length : s.t === 'tool' ? s.at.length : s.t === 'place' ? s.slots.length : s.t === 'remove' && s.items ? s.items.length : s.t === 'auto' ? 0 : 1;
 
 // a soft round glow (white in the middle, fading to nothing at the edge), made once and shared
 let glowTex = null;
@@ -75,6 +75,7 @@ export class Repair {
     this.spinEnd?.();
     this.wipeEnd?.();
     this.sliceEnd?.();
+    this.solderEnd?.();
     this._spotsEnd();
     this.E.handler = null; this.E.frozen = false;
     this.E.unglowAll(); this.E.setDim(false);
@@ -97,7 +98,7 @@ export class Repair {
       if (this.dead) return;
       // `teach` (an early level's first go at a gesture): the hand shows the moment the part lights up, and if the
       // player lets go without doing it, it comes straight back instead of after the usual idle wait
-      this.hintWait = s.teach ? 0.6 : s.struggle ?? null;
+      this.hintWait = s.lesson ? 5 : s.teach ? 0.6 : s.struggle ?? null;
       // struggle (seconds): the hand also comes once the player has been carrying the part about that long without
       // getting it in, and shows over the drag (as well as after that long idle)
       this.struggle = !!s.struggle;
@@ -116,7 +117,7 @@ export class Repair {
   }
 
   // the screen turned: frame the current step again (never while a part is held)
-  refocus() { if (this.step && !this.drag && !this.dead) this._focus(this.step); }
+  refocus() { if (this.step && !this.drag && !this.dead) this._focus(this.seatedToolStep ?? this.step); }
 
   _tick() { haptics.step(); this.done++; this.hooks.progress?.(this.done, this.total); }
 
@@ -129,7 +130,8 @@ export class Repair {
     // the narrow screen) would leave a small detail far away; desktop keeps the step's own framing
     const zoom = s.zoom ?? ((this.E.portrait || this.E.mobile) ? s.phoneZoom : undefined);
     if (!zoom) for (const k of Object.keys(this.ctx.home)) { const o = this.n(k); if (o?.userData.frameBox && !list.includes(o)) list.push(o); }
-    const view = this.ctx.viewNow ?? {};
+    const baseView = this.ctx.viewNow ?? {};
+    const view = s.cameraView?.(baseView) ?? baseView;
     // on a phone the parts nearest the lens (lowest on screen) look a good deal bigger than a flat fit allows for,
     // and there is no spare room round the edges: fit what the lens really shows, so nothing hangs off the screen
     // (desktop keeps the framing it has always had)
@@ -147,7 +149,7 @@ export class Repair {
   // that glows. The hand shows the step's real action at once (the same demonstration the idle wait brings), and
   // goes as soon as the next press starts. A press on the empty mat around the object is no mistake and shows nothing.
   _miss(p, grabbed = false) {
-    if (this.dead || !this.hintSpec) return;
+    if (this.dead || !this.hintSpec || this.step?.lesson) return;
     if (!grabbed) {
       const E = this.E;
       E.ray.setFromCamera(E._ndc(p.x, p.y), E.cam);
@@ -183,7 +185,7 @@ export class Repair {
   }
   home(o, dur) { return this.back(o, null, dur); }
 
-  _lift(o, p) {
+  _lift(o, p, heldQuat) {
     const E = this.E;
     const origin = { parent: o.parent, pos: o.position.clone(), quat: o.quaternion.clone() };
     const wp = o.getWorldPosition(V());
@@ -193,7 +195,7 @@ export class Repair {
     const y = Math.max(wp.y, 0) + LIFT + (o.userData.liftExtra ?? 0);
     const g = E.groundAt(p.x, p.y, y);
     const d = { o, y, origin, touch: p.touch, want: V(wp.x, y, wp.z), off: V(wp.x - g.x, 0, wp.z - g.z), offK: 1, hot: null, p };
-    const q0 = o.quaternion.clone(), q1 = o.userData.held ? o.userData.held.clone() : q0;
+    const q0 = o.quaternion.clone(), q1 = heldQuat ?? o.userData.held?.clone() ?? q0;
     E.tween(0.16, t => o.quaternion.slerpQuaternions(q0, q1, t), ease.out);
     sfx.pick();
     return d;
@@ -208,7 +210,7 @@ export class Repair {
   // `extra` lists parts that may be grabbed although they are not loose on the bench (a casing, a cover).
   // seat: the part settles onto its target as soon as it is carried over it, while the pointer is still down
   // (resolves with held: true, and the next handler gets the release)
-  _dragStep({ items, targets, extra = [], hint, seat = false }) {
+  _dragStep({ items, targets, extra = [], hint, seat = false, blocked = [] }) {
     const E = this.E;
     const glowing = () => items.map(i => this.n(i)).filter(o => o && !o.userData.done);
     const correct = o => glowing().includes(o);
@@ -266,6 +268,10 @@ export class Repair {
                 const lim = Math.max(E.mobile ? 62 : 52, t.px ?? 0);
                 if (dist < lim && dist < best) { best = dist; d.hot = t; }
               }
+              if (d.hot && blocked.length && blocked.some(pos => {
+                const ts = E.toScreen(pos());
+                return Math.hypot(ts.x - s.x, ts.y - s.y) < best;
+              })) d.hot = null;
               for (const t of d.targets) t.gh?.setHot(t === d.hot || t.beacon);   // a socket tucked into the body shows ready from pickup
               if (d.hot) want.lerp(d.hot.pos().add(V(0, 0.15 + (o.userData.liftExtra ?? 0) * 0.3, 0)), 0.3);
             }
@@ -351,6 +357,185 @@ export class Repair {
     }
   }
 
+  _teachLesson(name) {
+    if (this.hooks.learn?.(name)) this._hintSoon();
+  }
+
+  // Sockets open in order. Other leads can still be picked up and put back.
+  async circuit(s) {
+    const E = this.E, ctx = this.ctx;
+    const pairs = s.items.map(name => ({ name, slot: ctx.slots[name + 'Slot'], lamp: this.n(name + 'Lamp') }));
+    for (const [index, { name, slot, lamp }] of pairs.entries()) {
+      const pos = () => slot.parent.localToWorld(slot.pos.clone());
+      const drag = this._dragStep({
+        items: [name], extra: s.items.slice(index),
+        targets: o => [{ pos, ghost: { src: o, parent: slot.parent, pos: slot.pos, quat: slot.quat } }],
+        blocked: pairs.filter(pair => pair.name !== name).map(pair => () => pair.slot.parent.localToWorld(pair.slot.pos.clone())),
+      });
+      if (index === 0) this._teachLesson(s.lesson);
+      const { obj } = await drag;
+      if (this.dead) return;
+      obj.userData.done = true;
+      obj.userData.frameBox = null;
+      ctx.loose.delete(name);
+      await this.snapInto(obj, slot, { sound: false });
+      const next = pairs[index + 1];
+      if (s.lightsTogether) {
+        if (!next) for (const pair of pairs) pair.lamp.userData.signal('on');
+      } else {
+        lamp.userData.signal('on');
+        next?.lamp.userData.signal('ready');
+      }
+      sfx.plug();
+      E.ripple(pos(), 0.16);
+      this._tick();
+      await s.onConnect?.(obj, slot, ctx, E, index);
+      if (this.dead) return;
+      if (!next) {
+        sfx.sparkle();
+        E.sparks(pos(), 0.3, 7, [0xffffff, 0xc6f9c8]);
+      }
+    }
+  }
+
+  // The iron stays in hand as the player moves between joints.
+  solder(s) {
+    const E = this.E, iron = this.n(s.tool), points = s.points.map(name => this.n(name));
+    const deck = s.deckTilt ? this.n('main') : null;
+    const rest = deck && { pos: deck.position.clone(), quat: deck.quaternion.clone(), angle: deck.rotation.x };
+    let tilt = 0;
+    const poseDeck = amount => {
+      tilt = amount;
+      deck.rotation.x = rest.angle + s.deckTilt * amount;
+      deck.position.y = rest.pos.y + (s.deckLift ?? 0.28) * deck.scale.y * amount;
+    };
+    let held = null, hovered = null, dwell = 0, between = 0;
+    const pending = new Set(points);
+    const seconds = s.seconds ?? 0.77;
+    const ring = document.createElement('div');
+    ring.className = 'solder-progress';
+    ring.setAttribute('aria-hidden', 'true');
+    ring.hidden = true;
+    document.body.appendChild(ring);
+    let completeUntil = 0;
+    const showProgress = (tip, progress) => {
+      const p = E.toScreen(tip);
+      ring.style.left = p.x + 'px';
+      ring.style.top = p.y + 'px';
+      ring.style.setProperty('--solder-fill', (progress * 360) + 'deg');
+      ring.hidden = false;
+    };
+    const at = point => point.localToWorld(V(0, 0.035, 0));
+    const hint = () => ({
+      kind: 'drag', holdAtTarget: true, from: () => E.toScreen(E.bounds([iron]).getCenter(V())),
+      to: () => E.toScreen(at(pending.values().next().value)),
+    });
+    E.glow(iron, true);
+    this._setHint(hint());
+    this._teachLesson(s.lesson);
+    return new Promise(resolve => {
+      const release = () => {
+        if (!held) return;
+        const { origin } = held;
+        held = hovered = null;
+        dwell = 0;
+        ring.hidden = true;
+        completeUntil = 0;
+        for (const point of pending) E.glow(point, false);
+        E.frozen = false;
+        E.updaters.delete(update);
+        return Promise.all([
+          this.back(iron, origin, 0.35),
+          deck && E.move(deck, { pos: rest.pos, quat: rest.quat, dur: 0.3 }).then(() => { tilt = 0; }),
+        ]);
+      };
+      this.solderEnd = () => {
+        E.updaters.delete(update);
+        if (deck && this.dead) {
+          deck.position.copy(rest.pos);
+          deck.quaternion.copy(rest.quat);
+        }
+        ring.remove();
+        this.solderEnd = null;
+      };
+      const update = dt => {
+        if (!held) return;
+        let nearest = null, distance = Infinity;
+        if (deck) poseDeck(Math.min(1, tilt + dt / 0.28));
+        const p = held.p;
+        for (const point of pending) {
+          const q = E.toScreen(at(point));
+          const d = Math.hypot(q.x - p.x, q.y - p.y);
+          if (d < distance) { distance = d; nearest = point; }
+        }
+        const hot = distance < (p.touch || E.mobile ? 42 : 32) ? nearest : null;
+        if (hovered !== hot) { hovered = hot; dwell = 0; }
+        const k = 1 - Math.exp(-dt * 30);
+        const tip = hot ? at(hot) : E.groundAt(p.x, p.y, Math.max(0.3, held.y * 0.7));
+        iron.position.lerp(tip, k);
+        if (!hot) {
+          if (E.time >= completeUntil) ring.hidden = true;
+          between += dt;
+          if (between >= 5 && !this.hintShown) {
+            const next = pending.values().next().value;
+            this.hintShown = true;
+            this.hooks.hint?.({ ...hint(), to: () => E.toScreen(at(next)) });
+          }
+          return;
+        }
+        if (this.hintShown) this._acted();
+        between = 0;
+        const seated = (!deck || tilt >= 1) && iron.position.distanceToSquared(tip) <= 0.01;
+        if (seated) {
+          const before = dwell;
+          dwell += dt;
+          if (before === 0 || Math.floor(before * 3 / seconds) < Math.floor(dwell * 3 / seconds)) {
+            if (dwell < seconds) sfx.solderHeat(dwell / seconds);
+          }
+        }
+        showProgress(tip, Math.min(1, dwell / seconds));
+        if (dwell < seconds) return;
+        completeUntil = E.time + 0.12;
+        pending.delete(hot);
+        hot.userData.join();
+        E.glow(hot, false);
+        s.onJoin?.(E, tip);
+        E.squash(hot, 0.11);
+        this._tick();
+        if (pending.size) return;
+        this._setHint(null);
+        E.handler = null;
+        E.updaters.delete(update);
+        E.wait(0.12).then(() => {
+          if (this.dead) return;
+          this.solderEnd();
+          release().then(resolve);
+        });
+      };
+      E.handler = {
+        down: p => {
+          if (held || iron.userData.busy) return;
+          this._acted();
+          if (!E.pick(p.x, p.y, [iron])) return;
+          held = this._lift(iron, p, s.heldRotation ? Q(...s.heldRotation) : undefined);
+          E.frozen = true;
+          E.glow(iron, false);
+          for (const point of pending) E.glow(point, true);
+          E.updaters.add(update);
+        },
+        move: p => {
+          if (!held) return;
+          if (Math.hypot(p.x - held.p.x, p.y - held.p.y) > 3) { between = 0; this._acted(); }
+          held.p = p;
+        },
+        up: async () => {
+          await release();
+          if (!this.dead && pending.size) E.glow(iron, true);
+        },
+      };
+    });
+  }
+
   // grab a part of the object itself and set it down at its ghost (open or close a casing / cover)
   async move(s) {
     const o = this.n(s.item), slot = typeof s.to === 'function' ? s.to(this.ctx, this.E) : this.ctx.slots[s.to];
@@ -383,14 +568,22 @@ export class Repair {
     const at = sc => (out ? head(sc) : hole(sc));
     const first = this.n(s.at[0]);
     // the ghost shows the screwdriver standing on the first screw, ready to turn
-    const { held } = await this._dragStep({
+    const start = this._dragStep({
       items: [s.tool], seat: true,
       targets: o => (o === driver ? [{ pos: () => at(first), ghost: { src: driver, parent: E.scene, pos: at(first), quat: axis(first) } }] : []),
     });
+    if (s.hintNow) this._hintSoon();
+    const { held } = await start;
     if (this.dead) return;
     driver.userData.busy = true;
     E.scene.attach(driver);
-    E.frozen = true;
+    const zoomSeated = s.seatedFocus && (!s.portraitSeated || E.portrait);
+    E.frozen = !zoomSeated;
+    if (zoomSeated) {
+      if (s.portraitSeated) E.outline.assistOn = false;
+      this.seatedToolStep = { ...s, focus: s.seatedFocus, zoom: s.seatedZoom };
+      this._focus(this.seatedToolStep);
+    }
     const dir = out ? -1 : 1, NEED = Math.PI, CLICKS = 8;
     // the circling: angle swept round the current screw's centre on screen. Only the right way counts, the wrong
     // way is simply ignored (never undone), and a wobbly or small circle works as well as a neat one
@@ -472,6 +665,11 @@ export class Repair {
     this._setHint(null);
     E.handler = null;
     E.frozen = false;
+    if (this.seatedToolStep) {
+      this.seatedToolStep = null;
+      if (s.portraitSeated) E.outline.assistOn = true;
+      if (!s.holdSeatedOnPortrait || !E.portrait) this._focus(s);
+    }
     // the last screw out: the panel they held comes loose and rises a little while the driver goes home
     const lastOut = out && this.n(s.at.at(-1));
     await Promise.all([this.home(driver, 0.32), lastOut && this._loosen(this.nextStep, lastOut)]);
@@ -512,16 +710,25 @@ export class Repair {
     // a straight lift (a lid, a hatch, a platform out of its box) has no direction on a top-down screen:
     // any drag away from where it sits lifts it, and the hint points to where it will be set down
     const free = Math.abs(dirL.y) > 0.9 && !s.strict;
-    const hintTo = () => (free && s.rest ? o.parent.localToWorld(V(...s.rest)) : worldEnd());
+    const hintTo = () => (free && s.rest && !s.keepHintUntilDone ? o.parent.localToWorld(V(...s.rest)) : worldEnd());
     E.glow(o, true);
     this._setHint({ kind: 'drag', from: () => E.toScreen(o.getWorldPosition(V())), to: () => E.toScreen(hintTo()) });
-    if (this.loosened === o || s.hintNow || s.teach) { this.loosened = null; this._hintSoon(); }   // freed by its screws: no idle wait
+    if (s.keepHintUntilDone) {
+      this.hintShown = true;
+      this.hooks.hint?.(this.hintSpec);
+    } else if (this.loosened === o || s.hintNow || s.teach) {
+      this.loosened = null;
+      this._hintSoon();
+    }
     return new Promise(resolve => {
       let d = null;
       E.handler = {
         down: p => {
-          this._acted();
-          if (!E.pick(p.x, p.y, [o])) { this._miss(p); return; }
+          if (!s.keepHintUntilDone) this._acted();
+          if (!E.pick(p.x, p.y, [o])) {
+            if (!s.keepHintUntilDone) this._miss(p);
+            return;
+          }
           E.frozen = true;
           E.glow(o, false);
           sfx.pick();
@@ -537,14 +744,15 @@ export class Repair {
           const k = Math.max(0, Math.min(1, amt / Math.max(d.L, need / 0.7)));
           o.position.lerpVectors(start, endL, k * 0.7);
           if (amt >= need) {
+            if (s.keepHintUntilDone) this._setHint(null);
             E.handler = null; E.frozen = false;
             this._clearGuides();
             d = null;
             (async () => {
               (s.sound ? sfx[s.sound] : sfx.unplug).call(sfx);
-              await E.move(o, { pos: s.rest ? V(...s.rest) : endL, quat: s.restRot ? Q(...s.restRot) : undefined, dur: 0.22, arc: 0.12, ez: ease.out });
+              await E.move(o, { pos: s.rest ? V(...s.rest) : endL, quat: s.restRot ? Q(...s.restRot) : undefined, dur: 0.22, arc: s.arc ?? 0.12, ez: ease.out });
               E.ripple(o.getWorldPosition(V()), 0.14, 3);
-              E.squash(o, 0.12);
+              if (s.squash !== false) E.squash(o, 0.12);
               this._tick();
               resolve();
             })();
@@ -660,9 +868,10 @@ export class Repair {
         E.ripple(o.getWorldPosition(V()), 0.18, 3);
         this._tick();
         if (s.press !== false) {
-          const y0 = o.position.y, depth = s.depth ?? 0.03;
-          await E.tween(0.07, t => { o.position.y = y0 - depth * t; });
-          await E.tween(0.16, t => { o.position.y = y0 - depth * (1 - t); }, ease.out);
+          const axis = s.pressAxis ?? 'y';
+          const origin = o.position[axis], depth = s.depth ?? 0.03;
+          await E.tween(0.07, t => { o.position[axis] = origin - depth * t; });
+          await E.tween(0.16, t => { o.position[axis] = origin - depth * (1 - t); }, ease.out);
         }
         // done with the press: no hint is waiting any more, so the idle hand cannot turn up in the middle of what the
         // tap plays out (the music box's long finale outlasted the idle wait and the hand pointed at the open lid)
@@ -685,6 +894,8 @@ export class Repair {
     const E = this.E, o = this.n(s.item), tool = s.tool && this.n(s.tool);
     const dirt = s.dirt.map(k => this.n(k));
     const need = s.px ?? 900;
+    const surface = s.surface?.(this.ctx);
+    const cleanArea = surface?.highlight ?? o;
     let done = 0, last = null, d = null, lastSound = 0, wipe = null, still = 0, on = false, over = false;
     // each smudge's own share of the work, by its size; a stroke counts towards those it passes over
     const area = dirt.map(m => { const b = new THREE.Box3().setFromObject(m), z = b.getSize(V()); return Math.max(z.x * z.z, 1e-4); });
@@ -734,10 +945,10 @@ export class Repair {
         unready(); hideHand();
         if (d?.up) E.updaters.delete(d.up);
         d = null;
-        if (tool) E.glow(o, false);
+        if (tool) E.glow(cleanArea, false);
         dropHalos();
         sfx.sparkle();
-        E.sparks(E.bounds([o]).getCenter(V()), 0.4, 6);
+        E.sparks(E.bounds([cleanArea]).getCenter(V()), 0.4, 6);
         // the last wisps of dust lift away
         const from = dirt.map(m => m.material.opacity);
         await E.tween(0.3, t => dirt.forEach((m, i) => { m.material.opacity = from[i] * (1 - t); }), ease.out);
@@ -751,29 +962,38 @@ export class Repair {
           this._acted();
           if (tool) {
             if (d || tool.userData.busy) return;          // still on its way back to the bench from the last go
-            if (!E.pick(p.x, p.y, [tool, o, ...dirt])) { this._miss(p); return; }
-            E.glow(tool, false); E.glow(o, true);        // tool in hand: now the thing to clean lights up
-            const g = d = this._lift(tool, p);
+            if (!E.pick(p.x, p.y, [tool, cleanArea, ...dirt])) { this._miss(p); return; }
+            E.glow(tool, false); E.glow(cleanArea, true);        // tool in hand: now the thing to clean lights up
+            const g = d = this._lift(tool, p, surface?.quat);
             g.up = dt => tool.position.lerp(g.want, 1 - Math.exp(-dt * 24));
             E.updaters.add(d.up);
-          } else if (!E.pick(p.x, p.y, [o, ...dirt])) { this._miss(p); return; }
+          } else if (!E.pick(p.x, p.y, [cleanArea, ...dirt])) { this._miss(p); return; }
           else d = {};
           E.frozen = true;
-          last = p; on = !!E.pick(p.x, p.y, [o, ...dirt], 60);
+          last = p; on = !!E.pick(p.x, p.y, [cleanArea, ...dirt], 60);
           ready();
         },
         move: p => {
           if (!d) return;
-          if (tool) this._follow(d, p);
+          if (tool) {
+            this._follow(d, s.directTouch && p.touch ? { ...p, touch: false } : p);
+            if (surface) {
+              E.ray.setFromCamera(E._ndc(p.x, p.y), E.cam);
+              const hit = E.ray.ray.intersectPlane(surface.plane, V());
+              if (hit && hit.distanceToSquared(surface.center) < 0.8) d.want.copy(hit).addScaledVector(surface.plane.normal, 0.06);
+            }
+          }
           const step = Math.hypot(p.x - last.x, p.y - last.y);
           last = p;
           // only strokes made over the dirt count: the way there (carrying the cloth across) cleans nothing
-          const was = on; on = !!E.pick(p.x, p.y, [o, ...dirt], 60);
+          const was = on; on = !!E.pick(p.x, p.y, [cleanArea, ...dirt], 60);
           if (!on || !was) return;
           done += step;
           if (step > 0.5) { still = 0; rubbedAt = E.time; if (this.hintShown && done > 40) hideHand(); }   // really rubbing now
           // the cloth's pad (or the finger) wipes the smudges it is over, fully at its middle and less towards its edge
-          const at = tool ? E.toScreen(tool.getWorldPosition(V())) : p, reach = E.mobile ? 46 : 34;
+          const useCloth = tool && !surface && !(s.directTouch && p.touch);
+          const at = useCloth ? E.toScreen(tool.getWorldPosition(V())) : p;
+          const reach = E.mobile || (s.directTouch && p.touch) ? 46 : 34;
           dirt.forEach((m, i) => {
             if (clean[i] >= 1) return;
             const b = E.bounds([m]), c = E.toScreen(b.getCenter(V())), sz = b.getSize(V());
@@ -797,7 +1017,7 @@ export class Repair {
           wipe?.stop(); wipe = null;
           unready(); hideHand();
           const g = d; d = null;                          // let go at once: a new grab may come before the cloth is home
-          if (tool) { E.updaters.delete(g.up); E.glow(o, false); await this.home(tool); if (!d && !this.dead) E.glow(tool, true); }
+          if (tool) { E.updaters.delete(g.up); E.glow(cleanArea, false); await this.home(tool); if (!d && !this.dead) E.glow(tool, true); }
         },
       };
     });
@@ -972,6 +1192,7 @@ export class Repair {
       startAt: s.at ? c => { const p = partC(); return Math.atan2(p.y - c.y, p.x - c.x); } : null,
     });
     spin.show();
+    if (s.hintNow) this._hintSoon();
     this.spin = spin;
     const finish = this.spinEnd = () => { spin.remove(); if (this.spin === spin) this.spin = null; if (this.spinEnd === finish) this.spinEnd = null; };
     return new Promise(resolve => {

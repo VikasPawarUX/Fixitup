@@ -32,23 +32,24 @@ if (qs.has('reset')) { save.fixed = {}; delete save.arrived; delete save.order; 
 // Only the first object is ready at first; the rest wait locked. Each first-time repair brings the next one in the queue, set down at
 // the right-hand end of the bench, which simply grows: nothing is locked away, nothing moves to a shelf.
 // Everything is keyed by each level's stable id, so later content updates never reset anyone's workshop.
-const START = ['console'];
-const QUEUE = ['cassette', 'rc', 'camera', 'record', 'radio', 'clock', 'musicbox', 'phone', 'arcade'];
-const ORDER = [...START, ...QUEUE];                 // the repair journey, left to right along the bench
+const ORDER = LEVELS.filter(level => !level.ending).map(level => level.id);   // left to right along the bench
+const [firstRepair, ...QUEUE] = ORDER;
+const START = [firstRepair];
+const ENDING = LEVELS.find(level => level.ending)?.id;
+const allFixed = () => ORDER.every(id => save.fixed[id]);
 const byId = id => LEVELS.findIndex(l => l.id === id);
 const known = id => byId(id) >= 0;
 const rank = id => { const k = ORDER.indexOf(id); return k < 0 ? ORDER.length + save.arrived.indexOf(id) : k; };
 (function migrate() {
-  // saves from before progression only know what was fixed: rebuild the same workshop from that
-  if (!Array.isArray(save.arrived)) {
-    const nFixed = Object.keys(save.fixed).length;
-    save.arrived = [...START, ...QUEUE.slice(0, nFixed)];
-  }
+  // The envelope could already be in a ten-level save. Keep the player's letter state
+  // while taking the envelope off the bench until the expanded journey is finished.
+  if (!Array.isArray(save.arrived)) save.arrived = [];
+  if (!allFixed()) save.arrived = save.arrived.filter(id => id !== ENDING);
   save.order ??= {};
   let n = Object.keys(save.order).length;
   for (const id of Object.keys(save.fixed)) if (save.order[id] == null) save.order[id] = n++;
   // every first-time repair owes one arrival; objects not built in this version wait until they are
-  const owed = [...START, ...QUEUE.slice(0, Object.keys(save.fixed).length)];
+  const owed = [...START, ...QUEUE.slice(0, ORDER.filter(id => save.fixed[id]).length)];
   for (const id of owed) admit(id);
   // the old display shelf and numbered bench spots are gone: everything now sits along the one long bench
   delete save.shelf; delete save.spot;
@@ -56,8 +57,6 @@ const rank = id => { const k = ORDER.indexOf(id); return k < 0 ? ORDER.length + 
 })();
 function admit(id) { if (!save.arrived.includes(id)) save.arrived.push(id); }
 // the ending: once every object on the journey is repaired, an envelope comes to the end of the bench
-const ENDING = 'letter';
-const allFixed = () => ORDER.every(id => save.fixed[id]);
 if (known(ENDING) && allFixed() && !save.arrived.includes(ENDING)) { admit(ENDING); store(); }
 // testing: ?debug&level=N brings that object onto the bench first if it has not arrived yet
 if (qs.has('debug') && qs.has('level')) { const id = LEVELS[(+qs.get('level') || 1) - 1]?.id; if (id && !save.arrived.includes(id)) { admit(id); store(); } }
@@ -114,9 +113,9 @@ function benchSpan() {
 // the next recommended repair: the first unfinished object along the journey
 const nextUp = () => arrivedLevels().find(i => !save.fixed[LEVELS[i].id]);
 
-function buildStation(i, fixed, locked = false) {
+function buildStation(i, fixed, locked = false, delivery) {
   const level = LEVELS[i], t0 = performance.now();
-  const ctx = level.build(E, fixed);
+  const ctx = level.build(E, fixed, delivery);
   for (const [k, o] of Object.entries(ctx.nodes)) if (o?.isObject3D && !o.name) o.name = k;
   // strong soft contact shadows under each resting object, sized from its footprint
   const blobs = [];
@@ -244,6 +243,7 @@ function dropStation(s) {
   if (!s) return;
   E.updaters.delete(s.up);
   s.ctx.dispose?.();
+  for (const group of s.ctx.borrowed ?? []) group.visible = true;
   // a part carried in hand (or the screwdriver standing in a screw) hangs off the scene, not the station:
   // gather it back so it leaves with the station instead of lingering when the level is left and built again
   const inside = o => { for (let p = o; p; p = p.parent) if (p === s.group) return true; return false; };
@@ -306,7 +306,7 @@ E.updaters.add(dt => {
 let matBlend = 1;
 // a repair happens on the mat straight in front of the object's spot on the bench (playX along the bench)
 let playX = 0;
-E.afterCamera = () => { const m = workshop.userData.mat; if (m) { m.position.x = playX + (E.view.aim.x - playX) * matBlend; m.position.z = (benchOf().matZ ?? 0) * matBlend; } layoutJournal(); };
+E.afterCamera = () => { const m = workshop.userData.mat; if (m) { m.position.x = playX + (E.view.aim.x - playX) * matBlend; m.position.z = (benchOf().matZ ?? 0) * matBlend; } layoutJournal(); positionAccent(); };
 
 // ---------- the workshop journal on the mat ----------
 // Wide screens: the name of the game on the left of the mat, the journal page (a blueprint of the selected object,
@@ -315,7 +315,7 @@ E.afterCamera = () => { const m = workshop.userData.mat; if (m) { m.position.x =
 // tapped (repaired or not; it is remembered between visits), or the recommended next one before any tap. Only a tap
 // changes it: scrolling, finishing a repair or a new object arriving never do.
 let homeward = false;           // on the way back to the bench from a repair
-let journal = null, selectedId = known(save.sel) ? save.sel : null;
+let journal = null, selectedId = known(save.sel) && save.arrived.includes(save.sel) ? save.sel : null;
 const selectedStation = () => stations.find(s => s && s.level.id === selectedId) ?? null;
 function pick(st) {
   if (!st || st.locked) return;
@@ -362,7 +362,14 @@ function homeFocus(snap = false, at = null, speed = 2.6) {
   if (fromPlay) { nav.speed = speed; blendMat(1, 0.9 * 2.6 / speed); }
   navFocus();
 }
-function viewFor(v = {}) { const p = E.portrait; return { az: (p ? v.azPortrait : undefined) ?? v.az ?? 0, pol: (p ? v.polPortrait : undefined) ?? v.pol ?? 0.42 }; }
+function viewFor(v = {}) {
+  const p = E.portrait;
+  return {
+    az: (p ? v.azPortrait : undefined) ?? v.az ?? 0,
+    pol: (p ? v.polPortrait : undefined) ?? v.pol ?? 0.42,
+    ...(v.persp ? { persp: true } : {}),
+  };
+}
 
 // ---------- home: the bench ----------
 // the name on the mat belongs to the bench view: it fades away while an object is being repaired
@@ -470,10 +477,15 @@ function buildTrail() {
   };
   for (let k = 0; k + 1 < fp.length; k++) {
     ({ pos, idx } = sets[list[k + 1].locked ? 1 : 0]);
-    const a = fp[k], b = fp[k + 1], up = b.z < a.z ? -1 : 1;
+    const a = fp[k], b = fp[k + 1], up = rank(list[k].level.id) % 2 ? 1 : -1;
+    // A tall cabinet can sit forward of its row. Stagger the arrow anchors
+    // there so the route still alternates between its original two curves.
+    const levelDepth = Math.abs(b.z - a.z) < 0.2;
     // out of the object's back (or front) edge, a little right of centre; into the next one's left side
-    const p0 = V(a.c.x + (a.b.max.x - a.c.x) * 0.35, 0, (up < 0 ? a.b.min.z : a.b.max.z) + up * 0.3);
-    const p3 = V(b.b.min.x - 0.38, 0, b.c.z);
+    const p0 = levelDepth
+      ? V(a.b.max.x + 0.16, 0, a.c.z - up * 0.4)
+      : V(a.c.x + (a.b.max.x - a.c.x) * 0.35, 0, (up < 0 ? a.b.min.z : a.b.max.z) + up * 0.3);
+    const p3 = V(b.b.min.x - (levelDepth ? 0.51 : 0.38), 0, b.c.z + (levelDepth ? up * 0.22 : 0));
     const dx = p3.x - p0.x, dz = p3.z - p0.z;
     const curve = new THREE.CubicBezierCurve3(p0, p0.clone().add(V(0, 0, dz * 0.62)), p3.clone().add(V(-dx * 0.6, 0, 0)), p3);
     // dashes stop a clear gap short of the arrowhead
@@ -538,10 +550,32 @@ function highlightNext(force = false) {
 E.updaters.add(() => {
   if (!lit || mode !== 'home') return;
   if (lit.halo) lit.halo.material.opacity = 0.22 + 0.1 * Math.sin(E.time * 3.2);
-  // the marker strokes spring from the object's top-right corner
-  const r = screenBox(lit.ctx.root), el = $('accent');
-  el.style.transform = `translate(${Math.round(r.x1 - 8)}px, ${Math.round(r.y0 - 30)}px)`;
 });
+
+function positionAccent() {
+  if (!lit || mode !== 'home') return;
+  const el = $('accent');
+  el.classList.toggle('short-strokes', !!lit.level.shortAccent);
+  const portraitPart = E.portrait && lit.ctx.nodes[lit.level.portraitAccentPart];
+  if (portraitPart) {
+    const monitor = screenBox(portraitPart);
+    const settings = $('hSet').getBoundingClientRect();
+    const x = Math.max(0, Math.min(monitor.x1 + 2, E.w - 42));
+    let y = Math.max(4, monitor.y0 - 10);
+    if (x < settings.right + 6 && x + 42 > settings.left - 6
+      && y < settings.bottom + 6 && y + 42 > settings.top - 6) {
+      y = settings.bottom + 6;
+    }
+    el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    return;
+  }
+  const at = lit.level.accentAt;
+  const anchor = at ? E.toScreen(lit.group.localToWorld(V(...at))) : null;
+  const bounds = anchor ? null : screenBox(lit.ctx.root);
+  const x = anchor ? anchor.x + 5 : bounds.x1 - 8;
+  const y = anchor ? anchor.y - 35 : bounds.y0 - 30;
+  el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+}
 
 // A tapping hand points at that object, saying "tap to start", and keeps tapping for as long as the player stays
 // on the bench without starting: at once on a first visit, otherwise after a short pause. Any touch clears the hand
@@ -655,6 +689,7 @@ $('c').addEventListener('wheel', e => {
 let refixFor = null, refixTimer = 0;
 function showRefix(s) {
   refixFor = s;
+  $('accent').classList.add('steady');
   const el = $('refix');
   const b = E.bounds([s.ctx.nodes.main]), top = E.toScreen(V((b.min.x + b.max.x) / 2, b.max.y, b.min.z));
   el.classList.remove('hidden');
@@ -667,16 +702,26 @@ function showRefix(s) {
   el.style.left = `${Math.round(x)}px`; el.style.top = `${Math.round(y)}px`;
   clearTimeout(refixTimer); refixTimer = setTimeout(hideRefix, 3500);
 }
-function hideRefix() { refixFor = null; $('refix').classList.add('hidden'); }
+function hideRefix() {
+  refixFor = null;
+  $('refix').classList.add('hidden');
+  $('accent').classList.remove('steady');
+}
 
 // ---------- select: the object moves onto the mat and the repair begins ----------
 // Two moves, one after the other, never together: first the bench scrolls sideways until the object stands in the
 // middle of the view, then (only once that has fully stopped) it comes straight down onto the mat in front of it.
 // Scrolling and tapping are off from the first moment until the repair begins.
 async function select(i) {
-  if (mode !== 'home') return;
+  if (mode !== 'home' || !save.arrived.includes(LEVELS[i]?.id)) return;
   const t0 = performance.now();
-  if (!stations[i]) { later?.delete(i); buildStation(i, isFixed(LEVELS[i]), !arrivedLevels().includes(i)); }
+  if (!stations[i]) { later?.delete(i); buildStation(i, isFixed(LEVELS[i])); }
+  const selected = stations[i];
+  selected.level.stopPreview?.(selected.ctx);
+  if (selected.fixed && selected.level.deliversLetter) {
+    const previousLetter = stations[byId(ENDING)];
+    if (previousLetter) previousLetter.group.visible = false;
+  }
   pick(stations[i]);
   mode = 'moving';
   E.handler = null;
@@ -704,7 +749,9 @@ async function select(i) {
   ctx.viewNow = viewFor(level.view);
   // glide to the middle of the mat while the camera comes down to the repair view
   E.setPad(playPad());
-  E.setFocus([V(playX - 1.8, 0, -1.5), V(playX + 1.8, 0.4, 1.5)], { ...ctx.viewNow, margin: 1.15, speed: 2.4 });
+  const entryFrame = level.entryFrame?.(E, playX);
+  E.setFocus(entryFrame ?? [V(playX - 1.8, 0, -1.5), V(playX + 1.8, 0.4, 1.5)],
+    { ...ctx.viewNow, ...(entryFrame ? { persp: true } : {}), margin: entryFrame ? 1.1 : 1.15, speed: 2.4 });
   sfx.whoosh();
   if (s.tick) s.tick.visible = false;
   await E.move(s.group, { pos: V(playX, 0, 0), quat: new THREE.Quaternion(), scale: 1, dur: 0.75, arc: 0.6, ez: ease.inOut });
@@ -717,6 +764,16 @@ async function select(i) {
 function startRepair() {
   const s = station(), { level, ctx } = s;
   mode = 'play';
+  ctx.shelfPose = id => {
+    const other = stations[byId(id)];
+    if (other?.fixed) return placeOf(other.i);
+  };
+  ctx.borrowStation = id => {
+    const other = stations[byId(id)];
+    if (!other?.fixed) return;
+    other.group.visible = false;
+    (ctx.borrowed ??= new Set()).add(other.group);
+  };
   document.body.dataset.mode = 'play';
   $('hud').classList.remove('hidden');
   ctx.root.rotation.set(0, 0, 0);
@@ -782,6 +839,13 @@ function startRepair() {
   const play = level.ending && isFixed(level) && level.reread ? { ...level, steps: level.reread } : level;
   runner = new Repair(E, play, ctx, {
     firstRun: !Object.keys(save.fixed).length,
+    learn(name) {
+      const lessons = save.lessons ??= {};
+      if (lessons[name]) return false;
+      lessons[name] = true;
+      store();
+      return true;
+    },
     hint: spec => hand.show(spec),
     done: () => finish(),
   });
@@ -806,11 +870,12 @@ async function finish() {
   // the tools clear away, the repaired object hops and turns once
   const tools = Object.keys(level.layout(E.portrait, ctx)).map(k => ctx.nodes[k]).filter(Boolean);
   for (const o of tools) {
-    if (o.parent !== ctx.root || o.userData.done) continue;
+    if (o.parent !== ctx.root || o.userData.done || !o.visible) continue;
     E.move(o, { pos: o.position.clone().add(V(o.position.x < 0 ? -6 : 6, 0, E.portrait ? 3 : 0)), dur: 0.5, ez: ease.in }).then(() => { o.visible = false; });
   }
   E.setPad(playPad());
-  E.setFocus(main, { margin: 1.5, ...ctx.viewNow });
+  const celebrationView = level.celebrationView?.(ctx.viewNow) ?? ctx.viewNow;
+  E.setFocus(main, { margin: 1.5, ...celebrationView });
   sfx.win(); haptics.fixed();
   E.ripple(E.bounds(main).getCenter(V()), 1.2);
   const r = ctx.nodes.main, y0 = r.position.y;
@@ -826,7 +891,7 @@ async function finish() {
   E.sparks(E.bounds(main).getCenter(V()).add(V(0, 0.5, 0)), 0.6, 10);
   E.shine(r);                  // and a gleam runs across it, good as new
   E.twinkle(r, { onGlint: (k, last) => sfx.glint(k, last) });   // with a few stars glinting round it, each a soft chime
-  showFixed();
+  if (!ctx.postEnvelope) showFixed();
   await E.wait(1.6);
   runner = null;
   // back to its spot on the bench, now working
@@ -843,7 +908,12 @@ async function finish() {
   sfx.whoosh();
   cardBack();
   const back = placeOf(i);
-  await E.move(s.group, { pos: back.pos, quat: back.quat, scale: back.scale, dur: 0.6, arc: 0.6, ez: ease.inOut });
+  const delivered = allFixed() && ctx.postEnvelope;
+  if (delivered) E.scene.attach(delivered);
+  await Promise.all([
+    E.move(s.group, { pos: back.pos, quat: back.quat, scale: back.scale, dur: 0.6, arc: 0.6, ez: ease.inOut }),
+    level.returnToShelf?.(ctx, E),
+  ]);
   nav.free = false;
   sfx.drop();
   const fresh = rebuild(i, true);
@@ -854,7 +924,7 @@ async function finish() {
   // a first repair brings the next broken object to the end of the bench (refixing never does), and the last
   // one brings the envelope
   if (first) await arriveNext();
-  if (first) await arriveEnding();
+  if (first || delivered) await arriveEnding(delivered);
   // a language that was still loading when the game opened takes over now, as the next object's page is shown
   await switchLater();
   // then the highlight moves on and the view glides to the next unfinished object (it waits to be tapped)
@@ -895,21 +965,50 @@ function letterRead(level) {
 
 // every object repaired: the envelope drifts down onto the end of the bench, the route reaches it and the view
 // glides over to it (the highlight then rests on it, waiting to be tapped)
-async function arriveEnding() {
-  if (!known(ENDING) || save.arrived.includes(ENDING) || !allFixed()) return;
-  admit(ENDING);
+async function arriveEnding(delivered) {
+  if (!known(ENDING) || !allFixed()) return;
+  const newStation = !save.arrived.includes(ENDING);
+  if (!newStation && !delivered) return;
+  if (newStation) admit(ENDING);
+  if (delivered) delete save.fixed[ENDING]; // A newly sealed envelope can be opened again.
   store();
   const i = byId(ENDING), to = placeOf(i);
+  later?.delete(i);
   await E.wait(0.2);
   nav.rate = QUICK.rate; nav.target = to.pos.x;
-  // the bench grows by one spot: the mug and the things at its end slide along to make room
-  const items = Object.values(workshop.userData.items ?? {}), from = items.map(o => o.position.clone());
-  layoutDecor(workshop, E.portrait, benchSpan());
-  const dest = items.map(o => o.position.clone());
-  items.forEach((o, k) => o.position.copy(from[k]));
-  E.tween(0.7, t => items.forEach((o, k) => o.position.lerpVectors(from[k], dest[k], t)), ease.inOut);
-  await E.wait(0.7);
-  const st = rebuild(i, false), g = st.group, p0 = g.position.clone(), r0 = g.rotation.clone();
+  if (newStation) {
+    // Make room only when the envelope first joins the shelf.
+    const items = Object.values(workshop.userData.items ?? {}), from = items.map(o => o.position.clone());
+    layoutDecor(workshop, E.portrait, benchSpan());
+    const dest = items.map(o => o.position.clone());
+    items.forEach((o, k) => o.position.copy(from[k]));
+    await E.tween(0.7, t => items.forEach((o, k) => o.position.lerpVectors(from[k], dest[k], t)), ease.inOut);
+  } else {
+    await E.wait(0.45);
+  }
+  if (delivered) {
+    delivered.userData.labelEnvelope?.();
+    const flutter = new THREE.Quaternion();
+    const tilt = new THREE.Euler();
+    const startHeight = Math.max(3.2, E.h / E.view.ppu * 0.95);
+    delivered.scale.setScalar(to.scale);
+    await E.tween(1.76, t => {
+      const lift = (1 - t) ** 1.7;
+      const sway = Math.sin(t * Math.PI * 2.6 + 0.32) * lift;
+      const fluttering = Math.sin(t * Math.PI * 7.4) * lift;
+      delivered.position.copy(to.pos).add(V(0.78 * sway, startHeight * lift, 0.21 * fluttering));
+      tilt.set(0.17 * fluttering, 0.16 * sway, -0.19 * sway + 0.07 * fluttering);
+      delivered.quaternion.copy(to.quat).multiply(flutter.setFromEuler(tilt));
+      delivered.visible = true;
+    }, ease.lin);
+    dropStation(stations[i]);
+    const st = buildStation(i, false, false, delivered);
+    pick(st);
+    sfx.rustle();
+    buildTrail(); showTrail(true);
+    return;
+  }
+  const st = rebuild(i, isFixed(LEVELS[i])), g = st.group, p0 = g.position.clone(), r0 = g.rotation.clone();
   await E.tween(1.3, t => {
     const k = ease.out(t), sway = Math.sin(t * Math.PI * 2.2) * (1 - t);
     g.position.set(p0.x + sway * 0.35, p0.y + 2.4 * (1 - k), p0.z);
@@ -973,14 +1072,19 @@ const hand = (() => {
       let anim;
       if (spec.kind === 'drag') {
         const b = spec.to();
-        anim = el.animate([
+        const hold = !!spec.holdAtTarget;
+        const frames = [
           { transform: at(a.x, a.y + 30), opacity: 0 },
           { transform: at(a.x, a.y), opacity: 1, offset: .12 },
           { transform: at(a.x, a.y, .86), offset: .22 },
-          { transform: at(b.x, b.y, .86), offset: .7, easing: 'ease-out' },
-          { transform: at(b.x, b.y), opacity: 1, offset: .8 },
+          { transform: at(b.x, b.y, .86), offset: hold ? .54 : .7, easing: 'ease-out' },
+        ];
+        if (hold) frames.push({ transform: at(b.x, b.y, .86), offset: .85 });
+        frames.push(
+          { transform: at(b.x, b.y), opacity: 1, offset: hold ? .91 : .8 },
           { transform: at(b.x, b.y), opacity: 0 },
-        ], { duration: 2200, easing: 'cubic-bezier(.45,0,.3,1)' });
+        );
+        anim = el.animate(frames, { duration: hold ? 3000 : 2200, easing: 'cubic-bezier(.45,0,.3,1)' });
       } else if (spec.kind === 'tap' || spec.kind === 'hold') {
         const hold = spec.kind === 'hold';
         anim = el.animate([
@@ -1157,8 +1261,6 @@ function buildLater() {
   if (first === want) await within(document.fonts?.ready, 1000);   // (all fonts in: but not when one is known to be stalled)
   performance.mark('fx:fonts');
   writeTitle(E, workshop);   // the name written on the cutting mat (it needs the handwriting font)
-  // the workshop journal beside it. Page titles are the object's name alone: the "7/10 · " count in front is off for
-  // now (to bring it back, pass makeJournal a third argument: l => (l.ending ? '' : `${rank(l.id) + 1}/10`))
   journal = makeJournal(E, workshop.userData.mat);
   perf.mark('journal');
   {

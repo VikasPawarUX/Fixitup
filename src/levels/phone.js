@@ -161,6 +161,29 @@ function phone(E, fixed) {
 
 const aside = (ctx, E) => ({ parent: ctx.root, pos: E.portrait ? V(0, 0.13, 1.35) : V(0.15, 0.13, 1.2), quat: Q(0, 0.08, 0) });
 
+const hookupView = { persp: true, margin: 1.12 };
+function hookupFrame(ctx, E) {
+  const near = E.portrait
+    ? [[-1.35, 0, 2.98], [1.18, 0.32, 1.76]]
+    : [[-2.66, 0, 0.96], [-1.62, 0.12, 1.55], [1.44, 0.32, 1.64]];
+  return [...near, [-1.25, 0, -0.90], [1.25, 0, -0.90],
+    [-1.16, 1.69, 0.42], [1.16, 1.69, 0.42]]
+    .map(at => ctx.root.localToWorld(V(...at)));
+}
+
+function connectorFrame(ctx, E) {
+  if (!E.portrait && !E.mobile) return hookupFrame(ctx, E);
+  const parked = E.portrait
+    ? [V(-1.26, 0.09, 2.96), V(-0.84, 0.09, 1.80)]
+    : [V(-2.56, 0.09, 0.49), V(-1.64, 0.09, 1.46)];
+  const sockets = ['sockH', 'sockB'].flatMap(name => {
+    const { parent, pos } = ctx.slots[name];
+    return [-0.2, 0.2].flatMap(x => [-0.18, 0.18].map(z =>
+      parent.localToWorld(pos.clone().add(V(x, 0.08, z)))));
+  });
+  return [...parked.map(point => ctx.root.localToWorld(point)), ...sockets];
+}
+
 export default {
   id: 'phone',
   name: 'Telephone',
@@ -238,12 +261,12 @@ export default {
     { t: 'place', items: ['casing'], slots: ['casingSlot'], focus: ['phone', 'casing'], onSnap: () => sfx.close() },
     { t: 'tool', tool: 'driver', at: ['screwL', 'screwR'], mode: 'in', focus: ['phone', 'driver'], after: (ctx, E) => clearTools(ctx, E, ['driver', 'dish']) },
     { t: 'place', items: ['dial'], slots: ['dialSlot'], focus: ['phone', 'dial'], onSnap: () => sfx.click() },
-    { t: 'place', items: ['plugH'], slots: ['sockH'], focus: ['handset', 'plugH'], zoom: { margin: 1.5 }, onSnap: () => sfx.plug() },
-    { t: 'place', items: ['plugB'], slots: ['sockB'], focus: ['phone', 'plugB'], zoom: { margin: 1.3 }, onSnap: () => sfx.plug() },
-    { t: 'move', item: 'handset', to: 'cradle', focus: ['phone', 'handset'] },
+    { t: 'place', items: ['plugH'], slots: ['sockH'], focus: connectorFrame, zoom: hookupView, dim: false, onSnap: () => sfx.plug() },
+    { t: 'place', items: ['plugB'], slots: ['sockB'], focus: connectorFrame, zoom: hookupView, dim: false, onSnap: () => sfx.plug() },
+    { t: 'move', item: 'handset', to: 'cradle', focus: hookupFrame, zoom: hookupView, dim: false },
     {
       // dial a number: pull the wheel round to the finger stop; it springs back, and the phone rings
-      t: 'turn', item: 'dial', axis: 'z', dir: 1, sign: -1, turns: 0.72, tickEvery: 0.3, spring: true, springSecs: 0.9, focus: ['phone'], zoom: { margin: 1.4 },
+      t: 'turn', item: 'dial', axis: 'z', dir: 1, sign: -1, turns: 0.72, tickEvery: 0.3, spring: true, springSecs: 0.9, focus: hookupFrame, zoom: hookupView, dim: false,
       after: async (ctx, E) => {
         await E.wait(0.5);
         ctx.ring = sfx.ring(); ctx.ringing = 1;
@@ -251,17 +274,17 @@ export default {
     },
     {
       // answer it: lift the handset off the cradle
-      t: 'pull', item: 'handset', dir: [0, 1, 0], dist: 0.4, sound: 'pick', focus: (ctx) => ['phone', ctx.nodes.phone.localToWorld(V(0, 1.6, 0))],
+      t: 'pull', item: 'handset', dir: [0, 1, 0], dist: 0.4, sound: 'pick', focus: hookupFrame, zoom: hookupView, dim: false,
+      keepHintUntilDone: true,
       before: (ctx, E, r) => { r.step.rest = [0.1, 1.45, 0.45]; r.step.restRot = [0.35, 0, -0.25]; },
       after: async (ctx, E) => {
         const p = ctx.nodes.phone;
         ctx.ring?.stop(0.08); ctx.ringing = 0; p.rotation.z = 0; p.position.y = 0;
         sfx.coin();
         notes(E, ctx.nodes.handset.getWorldPosition(V()), 4);
-        await E.wait(1.4);
+        await E.wait(0.24);
         await E.move(ctx.nodes.handset, { pos: CRADLE, quat: Q(), dur: 0.45, arc: 0.2, ez: ease.inOut });
         sfx.drop(); E.squash(p, 0.05);
-        await E.wait(0.3);
       },
     },
   ],

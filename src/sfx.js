@@ -13,21 +13,21 @@ function noiseBuf() {
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   return buf;
 }
-function noise(t, dur, vol, f = 2500, q = 1.2, type = 'bandpass', f1 = null) {
+function noise(t, dur, vol, f = 2500, q = 1.2, type = 'bandpass', f1 = null, output = audio.sfx) {
   const c = audio.ctx, s = c.createBufferSource();
   s.buffer = noiseBuf();
   const bf = c.createBiquadFilter(); bf.type = type; bf.frequency.setValueAtTime(f, t); bf.Q.value = q;
   if (f1) bf.frequency.exponentialRampToValueAtTime(f1, t + dur);
   const g = c.createGain();
   g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + Math.min(0.01, dur / 4)); g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
-  s.connect(bf); bf.connect(g); g.connect(audio.sfx);
+  s.connect(bf); bf.connect(g); g.connect(output);
   s.start(t, Math.random() * 0.4); s.stop(t + dur + 0.02);
 }
-function sweep(f0, f1, t, dur, vol, type = 'sine') {
+function sweep(f0, f1, t, dur, vol, type = 'sine', output = audio.sfx) {
   const c = audio.ctx, o = c.createOscillator(), g = c.createGain();
   o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
   g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
-  o.connect(g); g.connect(audio.sfx); o.start(t); o.stop(t + dur + 0.02);
+  o.connect(g); g.connect(output); o.start(t); o.stop(t + dur + 0.02);
 }
 const now = () => audio.ctx.currentTime;
 
@@ -72,6 +72,65 @@ export const sfx = {
   open() { if (!ok()) return; const t = now(); noise(t, 0.08, 0.16, 1100, 2); sweep(300, 520, t + 0.05, 0.22, 0.1, 'triangle'); },
   close() { if (!ok()) return; const t = now(); sweep(520, 300, t, 0.18, 0.1, 'triangle'); this.click(t + 0.2, 0.45); },
   slide() { if (!ok()) return; noise(now(), 0.32, 0.08, 900, 0.7, 'lowpass', 400); },
+  television() {
+    const c = audio.ctx;
+    if (c?.state !== 'running') return null;
+    const speaker = bus => {
+      const filter = c.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 1050;
+      filter.Q.value = 0.58;
+      filter.channelCount = 1;
+      filter.channelCountMode = 'explicit';
+      filter.connect(bus);
+      return filter;
+    };
+    const effects = speaker(audio.sfx), music = speaker(audio.mus);
+    const tone = (a, b, t, dur, vol, shape = 'triangle') => sweep(a, b, t, dur, vol, shape, effects);
+    const hiss = (t, dur, vol, hz, end = null) => noise(t, dur, vol, hz, 0.9, 'bandpass', end, effects);
+    const phrase = (notes, bass, step) => {
+      const t = now();
+      notes.forEach((hz, i) => {
+        const beat = t + i * step;
+        const length = i === notes.length - 1 ? 0.26 : 0.13;
+        sweep(hz, hz, beat, length, 0.16, 'triangle', music);
+        sweep(hz * 2, hz * 2, beat, length, 0.036, 'sine', music);
+        if (i % 2 === 0) sweep(bass, bass, beat, 0.17, 0.15, 'triangle', music);
+      });
+    };
+    return {
+      power() {
+        const t = now();
+        tone(470, 170, t + 0.02, 0.16, 0.22);
+        hiss(t + 0.055, 0.37, 0.24, 2900, 1200);
+      },
+      rings() { phrase([392, 523.25, 659.25, 783.99, 698.46, 783.99], 196, 0.132); },
+      footstep(i) {
+        const t = now();
+        if (i % 4 === 3) tone(310, 610, t, 0.10, 0.11, 'sine');
+        else hiss(t, 0.049, 0.12, i % 2 ? 950 : 1450);
+      },
+      crash() {
+        const t = now();
+        hiss(t, 0.14, 0.22, 1470);
+        tone(480, 150, t, 0.19, 0.18);
+        tone(310, 670, t + 0.13, 0.15, 0.11);
+      },
+      title() { phrase([587.33, 698.46, 880, 783.99, 698.46, 523.25, 587.33], 146.83, 0.13); },
+      powerOff() {
+        const t = now();
+        tone(380, 1560, t, 0.17, 0.15, 'sine');
+        hiss(t, 0.084, 0.11, 1800);
+      },
+      stop() { effects.disconnect(); music.disconnect(); },
+    };
+  },
+  antennaExtend() {
+    if (!ok()) return;
+    const t = now();
+    noise(t, 0.18, 0.13, 1700, 2.1, 'bandpass', 3100);
+    this.click(t + 0.18, 0.16);
+  },
   scrub() { if (!ok()) return; noise(now(), 0.09, 0.08, 3000 + Math.random() * 1500, 1.5); },
   // a cloth wiping dust off: one held sound that follows the hand. `set(v)` with the rub speed (0..1) swells it
   // and brightens it a little; it settles to silence by itself a moment after the hand stops, so each stroke
@@ -149,6 +208,12 @@ export const sfx = {
     for (let i = 0; i < 3; i++) noise(t + i * 0.07 + Math.random() * 0.03, 0.12 + Math.random() * 0.06, 0.05 + Math.random() * 0.03, 1300 + Math.random() * 900, 0.9);
     noise(t, 0.3, 0.035, 600, 0.7, 'lowpass', 300);
   },
+  paperSlide() {
+    if (!ok()) return;
+    const t = now();
+    noise(t, 0.42, 0.06, 1950, 0.85, 'bandpass', 980);
+    noise(t + 0.34, 0.13, 0.035, 720, 1);
+  },
   sparkle() { if (!ok()) return; const t = now(); [1568, 2093, 2637].forEach((f, i) => audio.note(f, t + i * 0.05, 0.05, 0.3)); },
   // 8-bit start-up chime
   boot() {
@@ -179,9 +244,106 @@ export const sfx = {
     [131, 175, 147, 131].forEach((f, i) => audio.note(f, t + i * 0.72, 0.12, 0.7, 'sine'));
     if (bars > 1) mel.forEach((f, i) => f && audio.note(f * 1.5, t + 2.88 + i * 0.18, 0.05, 0.3, 'triangle'));
   },
+  solderHeat(progress) {
+    if (!ok()) return;
+    const t = now();
+    noise(t, 0.12, 0.034 + progress * 0.021, 1650 + progress * 1200, 1.8);
+    sweep(210 + progress * 140, 180 + progress * 120, t, 0.09, 0.017, 'sine');
+  },
+  solderJoin() {
+    if (!ok()) return;
+    const t = now();
+    noise(t, 0.18, 0.085, 4500, 1.2, 'bandpass', 2100);
+    audio.note(784, t + 0.13, 0.09, 0.21, 'triangle');
+    audio.note(1174.66, t + 0.19, 0.055, 0.23, 'triangle');
+  },
+  computerBootAudio() {
+    const c = audio.ctx;
+    if (c?.state !== 'running') return null;
+    const effects = c.createGain(), music = c.createGain();
+    effects.connect(audio.sfx);
+    music.connect(audio.mus);
+    return {
+      startup() {
+        if (!ok()) return;
+        const t = now();
+        sweep(330, 105, t, 0.21, 0.12, 'triangle', effects);
+        noise(t + 0.018, 0.20, 0.07, 2200, 1.3, 'bandpass', 850, effects);
+      },
+      floppy() {
+        if (!ok()) return;
+        const t = now();
+        for (const offset of [0, 0.17, 0.38, 0.54, 0.74, 0.97]) {
+          noise(t + offset, 0.085, 0.13, 1070 + offset * 420, 1.9, 'bandpass', null, effects);
+          sweep(155, 123, t + offset + 0.012, 0.06, 0.055, 'triangle', effects);
+        }
+      },
+      beep() {
+        if (!ok()) return;
+        sweep(1046.5, 1046.5, now(), 0.09, 0.08, 'square', effects);
+      },
+      jingle() {
+        if (!audio.musicOn || audio.paused || audio.ad) return;
+        const t = now();
+        [523.25, 659.25, 783.99, 698.46, 880, 1046.5].forEach((hz, i) => {
+          const beat = t + i * 0.142;
+          sweep(hz, hz, beat, i === 5 ? 0.3 : 0.12, 0.16, 'triangle', music);
+          if (i % 2 === 0) {
+            const bass = i < 2 ? 261.63 : 349.23;
+            sweep(bass, bass, beat, 0.17, 0.1, 'sine', music);
+          }
+        });
+      },
+      stop() { effects.disconnect(); music.disconnect(); },
+    };
+  },
+  typing() {
+    if (!ok()) return;
+    const t = now();
+    noise(t, 0.045, 0.2, 2100, 2);
+    this.click(t + 0.013, 0.45);
+  },
+  carriageReturn() { this.ding(); this.slide(); },
+  cassetteLoad() {
+    if (!ok()) return;
+    const t = now();
+    this.click(t, 0.8);
+    noise(t + 0.14, 0.68, 0.11, 750, 1, 'lowpass', 460);
+    this.click(t + 0.83, 0.65);
+  },
   rewind() { if (!ok()) return; noise(now(), 0.12, 0.05, 2600, 4); audio.note(1700 + Math.random() * 300, now(), 0.012, 0.05, 'square'); },
   // a detent clicking past as something is turned (k: how far through the turn)
   tick(k = 0) { if (!ok()) return; const t = now(); noise(t, 0.025, 0.2, 3600 + k * 1200, 3); audio.note(1200 + k * 600, t, 0.02, 0.03, 'square'); },
+  // The fan builds a broad wash of air with a faint flutter from the blades.
+  fanWind(dur = 2.2) {
+    if (!ok()) return;
+    const c = audio.ctx, t = now();
+    const air = c.createBufferSource(), filter = c.createBiquadFilter(), volume = c.createGain();
+    const flutter = c.createOscillator(), depth = c.createGain(), flow = c.createGain();
+    air.buffer = noiseBuf();
+    air.loop = true;
+    filter.type = 'lowpass';
+    filter.Q.value = 0.45;
+    filter.frequency.setValueAtTime(320, t);
+    filter.frequency.exponentialRampToValueAtTime(1150, t + dur * 0.52);
+    filter.frequency.exponentialRampToValueAtTime(420, t + dur);
+    volume.gain.setValueAtTime(0.001, t);
+    volume.gain.linearRampToValueAtTime(0.17, t + dur * 0.55);
+    volume.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    flutter.frequency.setValueAtTime(9, t);
+    flutter.frequency.linearRampToValueAtTime(22, t + dur * 0.62);
+    depth.gain.value = 0.07;
+    flutter.connect(depth);
+    depth.connect(flow.gain);
+    air.connect(filter);
+    filter.connect(flow);
+    flow.connect(volume);
+    volume.connect(audio.sfx);
+    air.start(t);
+    flutter.start(t);
+    air.stop(t + dur);
+    flutter.stop(t + dur);
+  },
   // a little electric motor revving up, holding and winding down (dur seconds)
   motor(dur = 2) {
     if (!ok()) return;
@@ -205,19 +367,25 @@ export const sfx = {
   // the record's tune (an original little swing number): melody, walking bass and a soft crackle
   vinyl(short = false) {
     if (!ok()) return;
+    const track = audio.ctx.createGain();
+    track.connect(audio.sfx);
     const t = now(), b = 0.27;          // one beat
     const N = { C: 523.25, D: 587.33, E: 659.25, F: 698.46, G: 783.99, A: 880, Bb: 932.33, C2: 1046.5, _: 0 };
     const mel = ['E', 'G', 'A', 'G', 'E', 'D', 'C', '_', 'D', 'E', 'G', 'E', 'D', 'C', 'A', '_', 'C', 'E', 'G', 'C2', 'A', 'G', 'E', 'G', 'F', 'E', 'D', 'C', 'D', 'C', '_', '_'];
     const bass = [130.81, 164.81, 196, 220, 174.61, 220, 261.63, 220, 146.83, 174.61, 220, 174.61, 196, 246.94, 293.66, 246.94];
-    const n = short ? 8 : mel.length;
+    const n = short ? 8 : 24;
     for (let i = 0; i < n; i++) {
       const at = t + i * b * 0.5 + (i % 2 ? b * 0.09 : 0);      // swung eighths
-      const f = N[mel[i]]; if (f) audio.note(f, at, 0.1, 0.32, 'triangle');
+      const f = N[mel[i]]; if (f) audio.note(f, at, 0.1, 0.32, 'triangle', track);
     }
-    for (let i = 0; i < n / 2; i++) audio.note(bass[i % bass.length], t + i * b, 0.13, b * 0.9, 'sine');
-    for (let i = 0; i < n / 2; i += 2) { audio.note(f2(i), t + i * b + b, 0.04, 0.4, 'triangle'); }
+    for (let i = 0; i < n / 2; i++) audio.note(bass[i % bass.length], t + i * b, 0.13, b * 0.9, 'sine', track);
+    for (let i = 0; i < n / 2; i += 2) { audio.note(f2(i), t + i * b + b, 0.04, 0.4, 'triangle', track); }
     function f2(i) { return [261.63, 329.63, 293.66, 349.23][(i / 2) % 4] * 1.5; }
-    for (let i = 0; i < n * 2; i++) if (Math.random() < 0.45) noise(t + Math.random() * n * b * 0.5, 0.01, 0.05, 4000, 2);
+    for (let i = 0; i < n * 2; i++) if (Math.random() < 0.45) noise(t + Math.random() * n * b * 0.5, 0.01, 0.05, 4000, 2, 'bandpass', null, track);
+    return {
+      fade(seconds) { track.gain.setTargetAtTime(0, now(), seconds / 5); },
+      stop() { track.disconnect(); },
+    };
   },
   // the radio: a live mix of static and a station. set(k) tunes across the band (1 = right on the station);
   // stop(secs) fades it all out. While sounds are off it hands back a silent stand-in.

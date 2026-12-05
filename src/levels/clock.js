@@ -220,11 +220,25 @@ let lampTex = null;
 
 const coverDown = (ctx, E) => ({ parent: ctx.root, pos: E.portrait ? V(0, 0.06, 1.25) : V(-1.75, 0.06, 0.95), quat: Q(L, 0, 0) });
 
+const alarmCamera = view => ({ ...view, pol: view.pol + 0.12, speed: 3.2, persp: true });
+
+function handsFrame(ctx, E) {
+  if (!E.portrait && !E.mobile) return ['clock', 'hour', 'minute'];
+  const clock = ctx.nodes.clock;
+  const face = [-0.68, 0.68].flatMap(x => [-0.67, 0.67].map(y =>
+    clock.localToWorld(V(x, CY + y, HUB_Z + 0.06))));
+  const parked = E.portrait
+    ? [V(-0.32, 0.06, 2.51), V(0.77, 0.06, 3.34)]
+    : [V(-3.08, 0.06, -0.18), V(-1.97, 0.06, 0.58)];
+  return [...face, ...parked.map(point => ctx.root.localToWorld(point))];
+}
+
 export default {
   id: 'clock',
   name: 'Alarm Clock',
   memory: { name: 'Alarm Clock', note: 'Before smartphones, mornings began with a mechanical ring.' },   // the workshop journal's page for it
   view: { az: 0, pol: 0.78, polPortrait: 0.7 },
+  celebrationView: alarmCamera,
 
   build(E, fixed) {
     const root = new THREE.Group(), obj = new THREE.Group();
@@ -266,9 +280,6 @@ export default {
     return ctx;
   },
 
-  // in play it starts facing away, so the back comes off first
-  arrangePlay(ctx) { ctx.nodes.clock.rotation.set(0, Math.PI, 0); },
-
   tools(E, ctx) {
     const parts = { gearA: gear(E, 'gearA'), gearB: gear(E, 'gearB'), gearC: gear(E, 'gearC'), bell: bell(E), hour: hand(E, 'hour'), minute: hand(E, 'minute'), tray: tray(E, 0.9, 0.7) };
     for (const [k, o] of Object.entries(parts)) { o.name = k; ctx.nodes[k] = o; ctx.root.add(o); }
@@ -288,6 +299,7 @@ export default {
   },
 
   steps: [
+    { t: 'flip', item: 'clock', axis: 'y', angle: Math.PI, lift: 0.4, focus: ['clock'] },
     { t: 'move', item: 'cover', open: true, to: coverDown, focus: (ctx, E) => ['clock', ctx.root.localToWorld(coverDown(ctx, E).pos.clone())] },
     {
       // the worn gears come out first, any order, each to its own spot in the tray (they pile up a little, as parts do)
@@ -305,13 +317,15 @@ export default {
       after: (ctx) => loosen(ctx, 'glass'),
     },
     { t: 'remove', item: 'oldHands', to: 'tray', at: [0.1, 0.13, 0.06], atRot: [-L, 0, 0.6], focus: ['clock', 'tray'] },   // on top of the old gears
-    { t: 'place', items: ['hour', 'minute'], slots: ['hourSlot', 'minuteSlot'], focus: ['clock', 'hour', 'minute'], zoom: { margin: 1.4 }, onSnap: (o, sl, ctx) => { ctx.nodes.clock.userData.hands[o.userData.kind] = o; sfx.click(); } },
+    { t: 'place', items: ['hour', 'minute'], slots: ['hourSlot', 'minuteSlot'], focus: handsFrame,
+      zoom: { margin: 1.4 }, onSnap: (o, sl, ctx) => { ctx.nodes.clock.userData.hands[o.userData.kind] = o; sfx.click(); } },
     { t: 'place', items: ['glass'], slots: ['glassSlot'], focus: ['clock', 'glass'], onSnap: () => sfx.close() },
     {
       // wind it: turn the key on top round and round
       t: 'turn', item: 'key', axis: 'y', dir: 1, sign: -1, turns: 2, tickEvery: 0.35, focus: ['clock'],
       after: async (ctx, E) => {
         const { clock: c, hammer } = ctx.nodes, u = c.userData;
+        E.setFocus([c], { ...alarmCamera(ctx.viewNow), margin: 1.2 });
         // it runs: the gears turn, it ticks, and the hands sweep round to the alarm time
         ctx.run = 2.2;
         const h0 = u.hands.hour.rotation.z, m0 = u.hands.minute.rotation.z;

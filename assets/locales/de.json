@@ -52,6 +52,11 @@
       "name": "Spielautomat",
       "note": "Noch eine Münze. Noch eine Chance auf den Highscore."
     },
+    "fan": { "name": "Retro-Ventilator", "note": "Wir sprachen in den Ventilator und hörten unsere Stimmen flattern." },
+    "vcr": { "name": "Videorekorder", "note": "Der Filmabend begann mit dem Klacken der Kassette." },
+    "television": { "name": "Röhrenfernseher", "note": "Samstags sahen wir Zeichentrickfilme am liebsten vom Teppich aus." },
+    "computer": { "name": "Retro-Desktopcomputer", "note": "Vor unserem allerersten Spiel surrte das Diskettenlaufwerk." },
+    "typewriter": { "name": "Mechanische Schreibmaschine", "note": "Man hörte noch im Nebenzimmer, wie ein Brief getippt wurde." },
     "letter": {
       "name": "Für dich",
       "note": "Ein kleiner Umschlag auf der Werkbank, für alle, die alles wieder heil gemacht haben."

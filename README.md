@@ -14,8 +14,8 @@ next unfinished object is highlighted (white outline, soft glow, pulse, yellow m
 object can be tapped. After a repair the view glides to the next unfinished object; on opening the game it
 starts there. A new workshop starts with only the Pocket Console ready; every other object waits on the bench,
 faded and locked. The first repair of each object unlocks the next one in this order: cassette player, RC buggy,
-camera, record player, radio, alarm clock, music box, telephone, arcade cabinet. Nothing is ever locked, hidden or moved away. Repairing an object again never brings a
-new one.
+camera, record player, radio, alarm clock, music box, telephone, arcade cabinet, electric fan, VCR, CRT television, desktop computer, and typewriter. The envelope arrives after the fifteenth repair and opens separately.
+Repairing an object again never brings a new one.
 
 The mat doubles as a workshop journal: beside the game's name (to its right on wide screens, under it on phones)
 is a blueprint of the object in view with its name and one nostalgic line. The blueprint is traced from the
@@ -114,3 +114,8 @@ export default {
 10. **Arcade Cabinet**: open the control panel, fit the joystick and both buttons one at a time, close it, turn
     the cabinet round, take the back off, unplug and lift out the cracked screen, fit the new one, plug in the
     video and power leads, back on, turn it round, switch on, then push the stick and press A to play.
+11. **Retro Electric Fan**: remove the grille, release the blade hub, swap the blades, wipe the motor, reassemble and turn the speed knob.
+12. **VCR**: lift off the casing, clear the jam, replace the drive belt, solder two contacts, then load a fresh tape through the front slot and press Play.
+13. **CRT Television**: replace the speaker and connect its leads in sequence, then fit the dial, extend the aerial and tune in the repaired VCR.
+14. **Retro Desktop Computer**: replace the RAM and missing keycaps, solder three contacts, connect the peripherals in sequence and boot from a floppy.
+15. **Mechanical Typewriter**: replace the ribbon, keycaps and roller, clean the keys, and align a blank sheet. A keystroke starts the letter that unlocks the envelope.

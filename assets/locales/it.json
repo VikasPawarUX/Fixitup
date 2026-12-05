@@ -52,6 +52,11 @@
       "name": "Cabinato arcade",
       "note": "Un’altra moneta. Un’altra occasione per battere il record."
     },
+    "fan": { "name": "Ventilatore elettrico rétro", "note": "Parlavamo davanti al ventilatore per sentire le voci tremare." },
+    "vcr": { "name": "Videoregistratore", "note": "La serata cinema iniziava con lo scatto della videocassetta." },
+    "television": { "name": "Televisore a tubo catodico", "note": "I cartoni del sabato erano più belli visti dal tappeto." },
+    "computer": { "name": "Computer da scrivania rétro", "note": "Il lettore di floppy ronzava prima del nostro primo gioco." },
+    "typewriter": { "name": "Macchina da scrivere meccanica", "note": "Dalla stanza accanto si sentiva battere a macchina una lettera." },
     "letter": {
       "name": "Per te",
       "note": "Una piccola busta lasciata sul banco, per chi ha riparato tutto."

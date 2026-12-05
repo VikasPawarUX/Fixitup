@@ -18,6 +18,30 @@ export const ease = {
 };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const UP = V(0, 1, 0);
+const WIRE_SEGMENTS = 24, WIRE_SIDES = 7;
+const WIRE_RING = Array.from({ length: WIRE_SIDES + 1 }, (_, i) => {
+  const angle = i / WIRE_SIDES * Math.PI * 2;
+  return [-Math.cos(angle), Math.sin(angle)];
+});
+
+function updateWireTube(geometry, curve, radius) {
+  const { position, normal } = geometry.attributes;
+  const frames = curve.computeFrenetFrames(WIRE_SEGMENTS, false);
+  const center = V(), radial = V();
+  let vertex = 0;
+  for (let i = 0; i <= WIRE_SEGMENTS; i++) {
+    curve.getPointAt(i / WIRE_SEGMENTS, center);
+    const n = frames.normals[i], b = frames.binormals[i];
+    for (const [cos, sin] of WIRE_RING) {
+      radial.set(cos * n.x + sin * b.x, cos * n.y + sin * b.y, cos * n.z + sin * b.z).normalize();
+      normal.setXYZ(vertex, radial.x, radial.y, radial.z);
+      position.setXYZ(vertex++, center.x + radius * radial.x, center.y + radius * radial.y, center.z + radius * radial.z);
+    }
+  }
+  position.needsUpdate = normal.needsUpdate = true;
+  if (geometry.boundingBox) geometry.computeBoundingBox();
+  if (geometry.boundingSphere) geometry.computeBoundingSphere();
+}
 
 // Build It Up!'s placeholder: a faint fill that brightens toward the silhouette, like frosted glass
 function ghostMaterial(color, base, rim) {
@@ -228,12 +252,24 @@ export class Engine {
 
   _goalFromFocus() {
     if (!this.focus || !this.w) return;
+    const o = this.focusOpts, as = this.outline.assist;
+    if (Array.isArray(this.focus) && this.focus.length && this.focus.every(p => p?.isVector3)) {
+      // World-space points can be edited in place by shelf navigation. Check their coordinates along with the lens and padding.
+      const { top, bottom, left, right } = this.pad;
+      const inputs = [this.w, this.h, top, bottom, left, right, this.cam.fov, this.goal.az, this.goal.pol,
+        as.az, as.pol, o.margin, o.maxPpu, o.minSize, o.persp, o.sym?.x, o.sym?.y, o.sym?.z];
+      const cached = this._fixedFit;
+      if (cached && inputs.every((value, i) => value === cached.inputs[i]) &&
+        cached.points.length === this.focus.length && this.focus.every((point, i) => point.equals(cached.points[i]))) return;
+      this._fixedFit = { inputs, points: this.focus.map(point => point.clone()) };
+    } else {
+      this._fixedFit = null;
+    }
     const box = this.bounds(this.focus);
     if (box.isEmpty()) return;
-    const o = this.focusOpts;
     if (o.minSize) { const s = box.getSize(V()); box.expandByVector(V(Math.max(0, o.minSize - s.x) / 2, 0, Math.max(0, o.minSize - s.z) / 2)); }
     let i = 0; for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) this._pts[i++].set(x, y, z);
-    const as = this.outline.assist, { r, u } = this._axes(this.goal.az + as.az, Math.max(0.05, this.goal.pol + as.pol));
+    const { r, u } = this._axes(this.goal.az + as.az, Math.max(0.05, this.goal.pol + as.pol));
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     for (const p of this._pts) { const x = p.dot(r), y = p.dot(u); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
     // keep a point (the object) at the horizontal centre of the screen
@@ -690,24 +726,30 @@ export class Engine {
     });
   }
 
-  // a flexible wire between two moving world points (functions), rebuilt only when an end moves
-  wire(color, getA, getB, { r = 0.022, lift = 0.16, sag = 0 } = {}) {
+  // A flexible wire between two moving world points. Only positions and normals change during a drag.
+  wire(color, getA, getB, { r = 0.022, lift = 0.16, sag = 0, route } = {}) {
     const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.42, metalness: 0 });   // PVC-sheathed wire
-    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+    const a = V().copy(getA()), b = V().copy(getB()), la = a.clone(), lb = b.clone();
+    const path = () => {
+      if (route) return route(a, b);
+      const length = a.distanceTo(b);
+      const mid = a.clone().lerp(b, 0.5);
+      mid.y += lift * Math.min(1, length * 1.6) - sag;
+      return new THREE.CatmullRomCurve3([a, a.clone().lerp(mid, 0.45).setY(mid.y * 0.6 + a.y * 0.4),
+        mid, b.clone().lerp(mid, 0.45).setY(mid.y * 0.6 + b.y * 0.4), b]);
+    };
+    const geometry = new THREE.TubeGeometry(path(), WIRE_SEGMENTS, r, WIRE_SIDES, false);
+    geometry.attributes.position.setUsage(THREE.DynamicDrawUsage);
+    geometry.attributes.normal.setUsage(THREE.DynamicDrawUsage);
+    const mesh = new THREE.Mesh(geometry, mat);
     mesh.castShadow = true; mesh.userData.noBounds = true;
     this.scene.add(mesh);
-    const la = V(1e9), lb = V(), a = V(), b = V();
     const build = () => {
       a.copy(getA()); b.copy(getB());
       if (a.distanceToSquared(la) < 1e-8 && b.distanceToSquared(lb) < 1e-8) return;
       la.copy(a); lb.copy(b);
-      const L = a.distanceTo(b);
-      const m = a.clone().lerp(b, 0.5); m.y += lift * Math.min(1, L * 1.6) - sag;
-      const curve = new THREE.CatmullRomCurve3([a, a.clone().lerp(m, 0.45).setY(m.y * 0.6 + a.y * 0.4), m, b.clone().lerp(m, 0.45).setY(m.y * 0.6 + b.y * 0.4), b]);
-      mesh.geometry.dispose();
-      mesh.geometry = new THREE.TubeGeometry(curve, 24, r, 7, false);
+      updateWireTube(geometry, path(), r);
     };
-    build();
     this.updaters.add(build);
     return { mesh, remove: () => { this.updaters.delete(build); this.scene.remove(mesh); mesh.geometry.dispose(); mat.dispose(); } };
   }

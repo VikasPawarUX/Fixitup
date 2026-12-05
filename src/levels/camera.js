@@ -165,11 +165,14 @@ function body(E, fixed) {
   return grp;
 }
 
+const printCamera = view => ({ ...view, pol: view.pol + 0.1, speed: 3.2, persp: true });
+
 export default {
   id: 'camera',
   name: 'Instant Camera',
   memory: { name: 'Instant Camera', note: 'Back when every photograph was a little surprise.' },   // the workshop journal's page for it
   view: { az: 0, pol: 0.88, polPortrait: 0.8 },
+  celebrationView: printCamera,
 
   build(E, fixed) {
     const root = new THREE.Group(), obj = new THREE.Group();
@@ -256,7 +259,8 @@ export default {
       },
     },
     {
-      t: 'tap', item: 'shutter', depth: 0.03, reach: 66, focus: (ctx) => ['cam', ctx.nodes.cam.localToWorld(V(0, 2.15, -0.2))],
+      t: 'tap', item: 'shutter', depth: 0.03, reach: 66, cameraView: printCamera,
+      zoom: { margin: 1.15 }, dim: false, focus: (ctx) => ['cam', ctx.nodes.cam.localToWorld(V(0, 2.15, -0.2))],
       async run(ctx, E) {
         const cam = ctx.nodes.cam;
         sfx.charge();

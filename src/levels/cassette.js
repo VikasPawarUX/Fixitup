@@ -202,6 +202,15 @@ function notes(E, at, n = 5) {
   }
 }
 
+const handoffView = { persp: true, margin: 1.1 };
+const tapePark = (ctx, E) => E.portrait ? ctx.lay(-0.6, 0, 2.75) : ctx.lay(-2.3, 0, 0);
+function handoffFrame(ctx, E) {
+  const corners = E.portrait
+    ? [[-1.12, 0, -1.22], [1.12, 0.52, 1.20], [-1.04, 0, 3.52], [1.06, 0.18, 3.52]]
+    : [[-3.0, 0, -1.22], [0.94, 0.52, 1.20], [-0.95, 0, -1.22], [2.86, 0.18, 1.22]];
+  return corners.map(at => ctx.root.localToWorld(ctx.lay(...at)));
+}
+
 export default {
   id: 'cassette',
   name: 'Mixtape Player',
@@ -312,10 +321,10 @@ export default {
     },
     {
       // the cassette is ready: it slides aside and the player comes in
-      t: 'auto', focus: ['cassette'],
+      t: 'auto', focus: handoffFrame, zoom: handoffView, dim: false,
       async run(ctx, E, r) {
         const { cassette: tape, player: pl, cloth, pencil } = ctx.nodes;
-        const park = E.portrait ? ctx.lay(-0.6, 0, 2.75) : ctx.lay(-2.3, 0, 0);
+        const park = tapePark(ctx, E);
         for (const o of [cloth, pencil]) {
           ctx.loose.delete(o.name); delete ctx.home[o.name]; o.userData.frameBox = null;
           E.move(o, { pos: o.position.clone().add(ctx.lay(o.position.dot(ctx.lay(1, 0, 0)) < 0.3 ? -6 : 6, 0, 0)), dur: 0.5, ez: ease.in }).then(() => { o.visible = false; });
@@ -334,7 +343,7 @@ export default {
     },
     {
       // teach: the hand shows the pull at once (only the second level: nobody should be left wondering what to do)
-      t: 'pull', item: 'cover', dir: [0, 0, 1], dist: 0.55, sound: 'slide', rest: [0, 0, 1.62], teach: true, focus: ['player', 'cassette'],
+      t: 'pull', item: 'cover', dir: [0, 0, 1], dist: 0.55, sound: 'slide', rest: [0, 0, 1.62], teach: true, focus: handoffFrame, zoom: handoffView, dim: false,
       after: (ctx, E) => { ctx.loose.add('cover'); ctx.home.cover = { pos: ctx.root.worldToLocal(ctx.nodes.cover.getWorldPosition(V())), quat: ctx.nodes.cover.quaternion.clone() }; },
     },
     { t: 'remove', item: 'oldBattery', to: 'tray', at: [0, 0.06, 0], atRot: [0, 0.4, 0], teach: true, focus: ['player', 'tray'] },
@@ -365,7 +374,7 @@ export default {
         ctx.playing = 1;
         sfx.tape(1);
         notes(E, ctx.nodes.player.getWorldPosition(V()), 6);
-        await E.wait(2.4);
+        await E.wait(0.35);
       },
     },
   ],

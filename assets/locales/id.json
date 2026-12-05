@@ -52,6 +52,11 @@
       "name": "Mesin Arkade",
       "note": "Satu koin lagi. Satu kesempatan lagi untuk memecahkan skor tertinggi."
     },
+    "fan": { "name": "Kipas Angin Retro", "note": "Kami bicara ke arah kipas untuk mendengar suara kami bergetar." },
+    "vcr": { "name": "Pemutar VHS", "note": "Malam nonton film dimulai dengan bunyi klik kaset." },
+    "television": { "name": "Televisi Tabung", "note": "Kartun Sabtu pagi paling seru ditonton sambil duduk di karpet." },
+    "computer": { "name": "Komputer Meja Retro", "note": "Drive disket berdengung sebelum permainan pertama kami." },
+    "typewriter": { "name": "Mesin Tik Mekanis", "note": "Dari kamar sebelah terdengar seseorang mengetik surat." },
     "letter": {
       "name": "Untukmu",
       "note": "Sebuah amplop kecil di meja kerja, untuk siapa pun yang telah memperbaiki semuanya."

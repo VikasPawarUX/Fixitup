@@ -165,11 +165,29 @@ function radio(E, fixed) {
 
 const coverDown = (ctx, E) => ({ parent: ctx.root, pos: E.portrait ? V(0, 0.02, 1.5) : V(0, 0.02, 1.38), quat: Q(L, 0, 0) });
 
+const speakerView = { persp: true, margin: 1.12 };
+function speakerFrame(ctx, E) {
+  const corners = E.portrait ? [[-1.2, 0, -0.49], [1.2, 0, 4.18]] : [[-3.11, 0, -1.10], [1.20, 0, 1.48]];
+  return [...corners, [-1.2, 1.42, -0.45], [1.2, 1.42, 0.45]].map(at => ctx.root.localToWorld(V(...at)));
+}
+
+function wireFrame(ctx, E) {
+  if (!E.portrait && !E.mobile) return speakerFrame(ctx, E);
+  // Keep both terminals, the pull path and the parked clips in the same shot.
+  const radio = ctx.nodes.radio;
+  return [-0.91, 0.36].flatMap(x => [0.07, 0.98].flatMap(y =>
+    [-0.46, 0.29].map(z => radio.localToWorld(V(x, y, z)))));
+}
+
+const tuningCamera = view => ({ ...view, pol: view.pol + 0.12, speed: 3.2 });
+const tuningZoom = { persp: true, margin: 1.25 };
+
 export default {
   id: 'radio',
   name: 'Retro Radio',
   memory: { name: 'Retro Radio', note: 'Finding your favourite station was part of the fun.' },   // the workshop journal's page for it
   view: { az: 0, pol: 0.82, polPortrait: 0.72 },
+  celebrationView: tuningCamera,
 
   build(E, fixed) {
     const root = new THREE.Group(), obj = new THREE.Group();
@@ -220,18 +238,18 @@ export default {
     { t: 'flip', item: 'radio', axis: 'y', angle: Math.PI, lift: 0.4, focus: ['radio'] },
     { t: 'tool', tool: 'driver', at: ['screwA', 'screwB', 'screwC', 'screwD'], mode: 'out', dish: 'dish', along: true, focus: ['radio', 'driver', 'dish'] },
     { t: 'move', item: 'cover', open: true, to: coverDown, focus: (ctx, E) => ['radio', ctx.root.localToWorld(coverDown(ctx, E).pos.clone().add(V(0, 0, 0.6)))] },
-    { t: 'pull', item: 'clipR', dir: [0, 0, -1], dist: 0.22, rest: [-0.28, 0.16, -0.22], restRot: [0, 0, 0.4], focus: ['radio'], zoom: { margin: 1.35 }, after: (ctx) => loosen(ctx, 'clipR') },
-    { t: 'pull', item: 'clipK', dir: [0, 0, -1], dist: 0.22, rest: [-0.12, 0.16, -0.26], restRot: [0, 0, -0.3], focus: ['radio'], zoom: { margin: 1.35 }, after: (ctx) => loosen(ctx, 'clipK') },
-    { t: 'remove', item: 'oldSpeaker', to: 'tray', at: [0, 0.33, 0], atRot: [-L, 0, 0.3], focus: ['radio', 'tray'] },
-    { t: 'place', items: ['newSpeaker'], slots: ['speakerSlot'], focus: ['radio', 'newSpeaker'] },
-    { t: 'place', items: ['clipR'], slots: ['termR'], focus: ['radio'], zoom: { margin: 1.35 }, onSnap: () => sfx.plug() },
-    { t: 'place', items: ['clipK'], slots: ['termK'], focus: ['radio'], zoom: { margin: 1.35 }, onSnap: () => sfx.plug() },
+    { t: 'pull', item: 'clipR', dir: [0, 0, -1], dist: 0.22, rest: [-0.28, 0.16, -0.22], restRot: [0, 0, 0.4], focus: wireFrame, zoom: speakerView, dim: false, after: (ctx) => loosen(ctx, 'clipR') },
+    { t: 'pull', item: 'clipK', dir: [0, 0, -1], dist: 0.22, rest: [-0.12, 0.16, -0.26], restRot: [0, 0, -0.3], focus: wireFrame, zoom: speakerView, dim: false, after: (ctx) => loosen(ctx, 'clipK') },
+    { t: 'remove', item: 'oldSpeaker', to: 'tray', at: [0, 0.33, 0], atRot: [-L, 0, 0.3], focus: speakerFrame, zoom: speakerView, dim: false },
+    { t: 'place', items: ['newSpeaker'], slots: ['speakerSlot'], focus: speakerFrame, zoom: speakerView, dim: false },
+    { t: 'place', items: ['clipR'], slots: ['termR'], focus: wireFrame, zoom: speakerView, dim: false, onSnap: () => sfx.plug() },
+    { t: 'place', items: ['clipK'], slots: ['termK'], focus: wireFrame, zoom: speakerView, dim: false, onSnap: () => sfx.plug() },
     { t: 'move', item: 'cover', to: 'coverOn', focus: (ctx, E) => ['radio', ctx.root.localToWorld(coverDown(ctx, E).pos.clone())] },
     { t: 'tool', tool: 'driver', at: ['screwA', 'screwB', 'screwC', 'screwD'], mode: 'in', along: true, focus: ['radio', 'driver'] },
-    { t: 'pull', item: 'antenna', dir: [0, 1, 0], dist: 0.45, sound: 'slide', rest: [ANT.x, H + 0.84, ANT.z], focus: (ctx) => ['radio', ctx.nodes.radio.localToWorld(V(ANT.x, H + 0.95, ANT.z))] },
+    { t: 'pull', item: 'antenna', dir: [0, 1, 0], dist: 0.45, sound: 'antennaExtend', rest: [ANT.x, H + 0.84, ANT.z], focus: (ctx) => ['radio', ctx.nodes.radio.localToWorld(V(ANT.x, H + 0.95, ANT.z))] },
     { t: 'flip', item: 'radio', axis: 'y', angle: Math.PI, lift: 0.4, focus: (ctx) => ['radio', ctx.nodes.radio.localToWorld(V(ANT.x, H + 0.95, ANT.z))] },
     {
-      t: 'tap', item: 'volKnob', press: false, focus: ['radio'],
+      t: 'tap', item: 'volKnob', press: false, focus: ['radio'], zoom: tuningZoom, cameraView: tuningCamera, dim: false,
       async run(ctx, E) {
         const { radio: r, volKnob: k } = ctx.nodes, u = r.userData;
         sfx.click();
@@ -244,7 +262,8 @@ export default {
       // tune across the band: the needle follows the knob and the station comes in out of the static. A soft yellow
       // zone on the dial shows where it is; once the needle reaches it, it glides to the middle, the zone turns
       // green and the station plays
-      t: 'turn', item: 'tuneKnob', axis: 'z', dir: 1, sign: -1, turns: 1.25, focus: ['radio'], zoom: { margin: 1.25 },
+      t: 'turn', item: 'tuneKnob', axis: 'z', dir: 1, sign: -1, turns: 1.25,
+      focus: ['radio'], zoom: tuningZoom, cameraView: tuningCamera, dim: false,
       before: (ctx, E, r) => {
         const at = (E.portrait || E.mobile) ? TUNE_AT.phone : TUNE_AT.desk;
         r.step.snapAt = at;
@@ -267,12 +286,13 @@ export default {
       after: async (ctx, E) => {
         ctx.sound?.set(1);
         const r = ctx.nodes.radio;
-        for (let i = 0; i < 3; i++) { notes(E, r.localToWorld(V(-0.5, 1.0, 0.5)), 3, [0xffd36a, 0xf5dfa4, 0xe8603c][i]); E.squash(r, 0.02); await E.wait(1.0); }
-        ctx.sound?.stop(1.5);
+        notes(E, r.localToWorld(V(-0.5, 1.0, 0.5)), 5, [0xffd36a, 0xf5dfa4, 0xe8603c]);
+        await E.wait(0.28);
+        ctx.sound?.stop(0.8);
         ctx.sound = null;
         // the zone fades away with the music
         const z = ctx.tuneZone; ctx.tuneZone = null;
-        if (z) { const o = z.material.opacity; await E.tween(0.6, t => { z.material.opacity = o * (1 - t); }); z.removeFromParent(); z.geometry.dispose(); z.material.dispose(); }
+        if (z) { const o = z.material.opacity; await E.tween(0.24, t => { z.material.opacity = o * (1 - t); }); z.removeFromParent(); z.geometry.dispose(); z.material.dispose(); }
       },
     },
   ],

@@ -52,6 +52,11 @@
       "name": "Atari Makinesi",
       "note": "Bir jeton daha. Rekoru kırmak için bir şans daha."
     },
+    "fan": { "name": "Retro Vantilatör", "note": "Sesimiz titresin diye vantilatöre doğru konuşurduk." },
+    "vcr": { "name": "Video Oynatıcı", "note": "Film gecesi kasetin takılma sesiyle başlardı." },
+    "television": { "name": "Tüplü Televizyon", "note": "Cumartesi çizgi filmleri halıda oturunca daha güzeldi." },
+    "computer": { "name": "Retro Masaüstü Bilgisayar", "note": "İlk oyunumuz açılmadan disket sürücüsü vızıldardı." },
+    "typewriter": { "name": "Mekanik Daktilo", "note": "Yan odadan bir mektubun yazıldığını duyardın." },
     "letter": {
       "name": "Senin İçin",
       "note": "Her şeyi tamir eden kişi için tezgâha bırakılmış küçük bir zarf."

@@ -52,6 +52,11 @@
       "name": "Fliperama",
       "note": "Mais uma ficha. Mais uma chance de bater o recorde."
     },
+    "fan": { "name": "Ventilador elétrico retrô", "note": "A gente falava no ventilador para ouvir a voz tremer." },
+    "vcr": { "name": "Videocassete", "note": "A noite de cinema começava com o clique da fita." },
+    "television": { "name": "Televisão de tubo", "note": "Os desenhos de sábado eram melhores quando a gente sentava no tapete." },
+    "computer": { "name": "Computador de mesa retrô", "note": "O drive de disquete zumbia antes do nosso primeiro jogo." },
+    "typewriter": { "name": "Máquina de escrever mecânica", "note": "Do quarto ao lado dava para ouvir alguém datilografando uma carta." },
     "letter": {
       "name": "Para você",
       "note": "Um envelopinho deixado na bancada, para quem consertou tudo."

@@ -52,6 +52,11 @@
       "name": "Borne d’arcade",
       "note": "Encore une pièce. Encore une chance de battre le record."
     },
+    "fan": { "name": "Ventilateur rétro", "note": "On parlait dans le ventilateur pour entendre nos voix trembler." },
+    "vcr": { "name": "Magnétoscope", "note": "La soirée cinéma commençait par le clic de la cassette." },
+    "television": { "name": "Téléviseur à tube", "note": "Le samedi, on regardait les dessins animés assis sur le tapis." },
+    "computer": { "name": "Ordinateur de bureau rétro", "note": "Le lecteur de disquettes ronronnait avant notre tout premier jeu." },
+    "typewriter": { "name": "Machine à écrire mécanique", "note": "De la pièce voisine, on entendait quelqu’un taper une lettre." },
     "letter": {
       "name": "Pour toi",
       "note": "Une petite enveloppe laissée sur l’établi, pour qui a tout réparé."

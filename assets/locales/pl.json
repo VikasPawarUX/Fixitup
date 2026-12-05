@@ -52,6 +52,11 @@
       "name": "Automat do gier",
       "note": "Jeszcze jedna moneta. Jeszcze jedna szansa na rekord."
     },
+    "fan": { "name": "Wentylator retro", "note": "Mówiliśmy do wentylatora, żeby usłyszeć, jak drży nam głos." },
+    "vcr": { "name": "Magnetowid", "note": "Wieczór filmowy zaczynał się od kliknięcia kasety." },
+    "television": { "name": "Telewizor kineskopowy", "note": "Sobotnie kreskówki najlepiej oglądało się z dywanu." },
+    "computer": { "name": "Komputer stacjonarny retro", "note": "Stacja dyskietek zaszumiała, zanim ruszyła nasza pierwsza gra." },
+    "typewriter": { "name": "Mechaniczna maszyna do pisania", "note": "Z sąsiedniego pokoju było słychać, jak ktoś pisze list na maszynie." },
     "letter": {
       "name": "Dla Ciebie",
       "note": "Mała koperta zostawiona na stole warsztatowym dla osoby, która wszystko naprawiła."

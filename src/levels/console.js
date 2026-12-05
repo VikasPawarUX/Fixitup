@@ -149,6 +149,21 @@ function button(E) {
   return m;
 }
 
+const screenView = { persp: true, margin: 1.12 };
+function screenFrame(ctx, E) {
+  const corners = E.portrait ? [[-1.12, 0, -1.24], [1.12, 0, 3.41]] : [[-0.86, 0, -1.26], [3.76, 0, 1.26]];
+  return [...corners, [-0.86, 0.5, -1.24], [0.86, 0.5, 1.24]].map(at => ctx.root.localToWorld(V(...at)));
+}
+
+// the leads: on wide screens the board as a whole, centred where it already lies, so the view closes in on the
+// display and its leads without the board sliding aside (the tools to its right are not needed until the old
+// display comes out); on phones just the connector corner
+function connectorFrame(ctx, E) {
+  if (!E.portrait && !E.mobile) return [[-0.86, 0, -1.26], [0.86, 0, 1.26], [-0.86, 0.5, -1.24], [0.86, 0.5, 1.24]].map(at => ctx.nodes.body.localToWorld(V(...at)));
+  return [-0.47, 0.47].flatMap(x => [0.11, 0.39].flatMap(y =>
+    [-0.24, 0.47].map(z => ctx.nodes.body.localToWorld(V(x, y, z)))));
+}
+
 export default {
   id: 'console',
   name: 'Pocket Console',
@@ -326,18 +341,19 @@ export default {
     // waits at the side; once both buttons are in they trade back for the work on the board
     { t: 'move', item: 'face', open: true, to: shellOpen, focus: (ctx, E) => ['face', 'body', ...openArea(ctx, E)], after: (ctx, E) => swap(ctx, E, true) },
     { t: 'place', items: ['btnA', 'btnB'], slots: ['slotA', 'slotB'], focus: ['face', 'btnA', 'btnB', 'body'], after: (ctx, E) => swap(ctx, E, false) },
+    // the first lead out and the first back in show the hand at once; the second of each is left to the player
     {
-      t: 'pull', item: 'plugR', dir: [0, 0, 1], dist: 0.26, rest: [-0.2, 0.23, 0.26], restRot: [0, 0.3, 0], focus: ['body', 'plugR'], zoom: { margin: 1.25 },
+      t: 'pull', item: 'plugR', dir: [0, 0, 1], dist: 0.26, rest: [-0.2, 0.23, 0.26], restRot: [0, 0.3, 0], hintNow: true, focus: connectorFrame, zoom: screenView, dim: false,
       after: (ctx, E) => { ctx.loose.add('plugR'); ctx.home.plugR = homeOf(ctx, ctx.nodes.plugR); screenOff(ctx); },
     },
     {
-      t: 'pull', item: 'plugG', dir: [0, 0, 1], dist: 0.26, rest: [0.22, 0.23, 0.28], restRot: [0, -0.35, 0], focus: ['body', 'plugG'], zoom: { margin: 1.25 },
+      t: 'pull', item: 'plugG', dir: [0, 0, 1], dist: 0.26, rest: [0.22, 0.23, 0.28], restRot: [0, -0.35, 0], focus: connectorFrame, zoom: screenView, dim: false,
       after: (ctx, E) => { ctx.loose.add('plugG'); ctx.home.plugG = homeOf(ctx, ctx.nodes.plugG); screenOff(ctx); },
     },
-    { t: 'remove', item: 'oldScreen', to: 'tray', hintNow: true, at: [0, 0.07, 0.02], atRot: [0, 0.25, 0.04], focus: ['body', 'tray'] },
-    { t: 'place', items: ['newScreen'], slots: ['screenSlot'], hintNow: true, focus: ['body', 'newScreen'] },
-    { t: 'place', items: ['plugR'], slots: ['jackR'], focus: ['body'], zoom: { margin: 1.25 }, onSnap: () => sfx.plug() },
-    { t: 'place', items: ['plugG'], slots: ['jackG'], focus: ['body'], zoom: { margin: 1.25 }, onSnap: () => sfx.plug() },
+    { t: 'remove', item: 'oldScreen', to: 'tray', hintNow: true, at: [0, 0.07, 0.02], atRot: [0, 0.25, 0.04], focus: screenFrame, zoom: screenView, dim: false },
+    { t: 'place', items: ['newScreen'], slots: ['screenSlot'], hintNow: true, focus: screenFrame, zoom: screenView, dim: false },
+    { t: 'place', items: ['plugR'], slots: ['jackR'], hintNow: true, focus: connectorFrame, zoom: screenView, dim: false, onSnap: () => sfx.plug() },
+    { t: 'place', items: ['plugG'], slots: ['jackG'], focus: connectorFrame, zoom: screenView, dim: false, onSnap: () => sfx.plug() },
     // and sets it back on, right way up
     { t: 'move', item: 'face', to: 'faceShut', hintNow: true, focus: (ctx, E) => ['face', 'body', 'driver', ...openArea(ctx, E)] },
     { t: 'tool', tool: 'driver', at: ['screwL', 'screwR'], mode: 'in', focus: ['face', 'body', 'driver'] },

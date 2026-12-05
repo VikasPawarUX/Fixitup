@@ -7,6 +7,7 @@ import { V, ease } from '../engine.js';
 import { sfx } from '../sfx.js';
 import { decalMesh } from '../materials.js';
 import { Q, L, FONT, screwdriver, dish, screw, battery, addTools, clearTools, loosen, hop } from './parts.js';
+import { screwSeat } from './workbench-parts.js';
 
 const C = {
   shell: 0x1f9fd8, shellDark: 0x167fb0, stripe: 0xff7a2e, tub: 0x33363d, arm: 0x8a9099, spring: 0xf5c518,
@@ -119,6 +120,10 @@ function car(E, fixed) {
   grp.add(shell);
   // two screws hold the shell down (one on the hood, one on the rear deck)
   const screws = { screwF: screw(E, shell, 0.64, 0.525, 0, { name: 'screwF' }), screwR: screw(E, shell, -0.74, 0.59, 0, { name: 'screwR' }) };
+  shell.add(E.mesh(g => {
+    screwSeat(g, V(screws.screwF.position.x, 0.534, 0), C.shellDark, { rz: -0.09 });
+    screwSeat(g, V(screws.screwR.position.x, 0.60, 0), C.shellDark, { rz: 0.124 });
+  }, C.shellDark));
   // the motor lead: its plug sits in the socket when fixed, lies loose beside the motor when broken
   const lead = plug(E);
   lead.name = 'motorPlug';
@@ -280,6 +285,12 @@ function onLap(ctx, th) {
   return { p, yaw: Math.atan2(-t.z, t.x) };
 }
 
+// the motor lead going back in: on wide screens the view closes in on the chassis alone (the car's bounds still
+// take in the shell lying off to its left, which left the lead small at the side), so the loose lead and its
+// socket sit in the middle; phones keep the whole car
+const plugFocus = (ctx, E) => (E.portrait || E.mobile ? ['car']
+  : [-1.05, 1.05].flatMap(x => [0, 0.6].flatMap(y => [-0.8, 0.8].map(z => ctx.nodes.car.localToWorld(V(x, y, z))))));
+
 export default {
   id: 'rc',
   name: 'RC Buggy',
@@ -349,7 +360,7 @@ export default {
       to: (ctx, E) => (ctx.shellTall = E.portrait) ? { parent: ctx.nodes.car, pos: V(0, -0.3, -1.95), quat: Q(0, 0.1, 0) } : { parent: ctx.nodes.car, pos: V(-2.45, -0.3, 0.1), quat: Q(0, 0.12, 0) },
       after: (ctx) => loosen(ctx, 'motorPlug'),
     },
-    { t: 'place', items: ['motorPlug'], slots: ['plugSlot'], focus: ['car'], zoom: { margin: 1.35 }, onSnap: () => sfx.plug() },
+    { t: 'place', items: ['motorPlug'], slots: ['plugSlot'], focus: plugFocus, zoom: { margin: 1.35 }, onSnap: () => sfx.plug() },
     { t: 'place', items: ['wheel'], slots: ['wheelSlot'], focus: ['car', 'wheel'], onSnap: (o, sl, ctx) => { ctx.nodes.car.userData.wheels.FR = o; sfx.click(); } },
     { t: 'move', item: 'shell', to: 'shellOn', focus: (ctx, E) => ['car', ...shellArea(ctx, E)] },
     { t: 'tool', tool: 'driver', at: ['screwF', 'screwR'], mode: 'in', focus: ['car', 'driver'] },
